@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """The chunks a slicer adds: the application chunks PROJ, SUPP and HOLW
-(SPEC 7.3), support previews, SPRV (SPEC 9), and surface paint, SURF
-(SPEC 10). Only their envelopes: what a document holds belongs to the program
-that wrote it."""
+(SPEC 7.3), support previews, SPRV (SPEC 9), surface paint, SURF (SPEC 10),
+and volumes, VOLM (SPEC 13). Only their envelopes: what a document holds
+belongs to the program that wrote it."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from ._bytes import Fields
 from .errors import Malformed
+from .scene import _transform
 
 
 @dataclass(frozen=True)
@@ -122,6 +123,48 @@ def read_roles(payload: bytes) -> list[Role]:
     """The entries of a ROLE payload of version 1."""
     f = Fields(payload)
     entries = [Role(f.u32(), f.u8()) for _ in range(f.count(5))]
+    f.end()
+    return entries
+
+
+@dataclass(frozen=True)
+class Volume:
+    """A VOLM entry: a mesh that acts on a model without printing (SPEC 13).
+    ``transform`` takes the mesh to the model leaf's own space, None for the
+    identity."""
+
+    model: int
+    kind: int  # 1 enforcer, 2 blocker, 3 modifier, 4 negative, 5 the model before the cut
+    mesh: int
+    name: str | None
+    transform: tuple | None
+    generator: str
+    version: int
+    document: bytes
+
+    @property
+    def is_known(self) -> bool:
+        return 1 <= self.kind <= 5
+
+    @property
+    def is_volume(self) -> bool:
+        """Kinds 1 to 4, whose mesh never prints."""
+        return 1 <= self.kind <= 4
+
+
+def read_volumes(payload: bytes) -> list[Volume]:
+    """The entries of a VOLM payload of version 1."""
+    f = Fields(payload)
+    entries = []
+    for _ in range(f.count(23)):
+        model = f.u32()
+        kind = f.u8()
+        mesh = f.u32()
+        name = f.optional_text()
+        transform = _transform(f) if f.flag() else None
+        generator = f.text()
+        version = f.u32()
+        entries.append(Volume(model, kind, mesh, name, transform, generator, version, bytes(f.byte_string())))
     f.end()
     return entries
 
