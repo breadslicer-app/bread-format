@@ -22,7 +22,7 @@ what it reads matches the JSON.
 | `hollows` | the `HOLW` entries, in order (below) |
 | `thumbnail` | the `THMB` payload, a PNG: `null` when there is none, or its `size` in bytes and its `sha256` |
 | `support_previews` | the `SPRV` previews, in order: each has `leaf`, the support leaf's node index, and `mesh`, as for the meshes |
-| `surface` | the `SURF` entries, in order: each has `leaf`, `kind`, the document `version`, and the document's `document_size` and `document_sha256` |
+| `surface` | the `SURF` entries, in order: each has `leaf`, `kind`, the document `version`, the document's `document_size` and `document_sha256`, and `paint` (below) |
 | `roles` | the `ROLE` entries, in order: each has `leaf`, the node index, and `role`, `1` supports or `2` a raft |
 | `metadata` | the `META` entries a reader keeps, in order: each has `subject`, the node index or `null` for the whole file, `key`, and `value`: the text for a registered text key, the UUID as lowercase hex grouped 8-4-4-4-12 for `uuid`, and for a program's own key its `size` and `sha256` |
 
@@ -45,6 +45,14 @@ without one (the identity), or an object with `linear`, the 3 × 3 matrix as thr
 | `"leaf"` | `mesh` | the mesh index |
 | `"shared leaf"` | `resource` | the mesh resource index |
 | `"reference"` | `subtree` | the subtree index |
+
+The `paint` of a surface entry is what a reader that reads the document finds
+([10](../SPEC.md#10-surface-paint-surf)): `null` when it treats the entry as absent
+([10.2](../SPEC.md#102-reading-it)), or the triangles that have a value other than `0` somewhere, in
+order. Each has `triangle`, its index in the leaf's mesh, and `pieces`: the leaves of its tree, depth
+first and each node's children first to last, or the whole triangle in a document of version 1.
+Each piece has `corners`, its three corners in order, each as three weights over the triangle's
+corners, and `value`.
 
 Each supports entry has `model` and `support`, the two leaves' node indices; each hollows entry has
 `model` and `original`, the original's mesh index. Both then have the `generator` name, its document
