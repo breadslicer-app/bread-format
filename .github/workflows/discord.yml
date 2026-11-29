@@ -1,6 +1,7 @@
 # Announces published releases and public issue updates on the Discord server (PRODUCT below).
 # Secrets: DISCORD_WEBHOOK_RELEASES and (optional) DISCORD_WEBHOOK_ISSUES; without them nothing is
-# posted and the run does not fail. Drafts and pre-releases are never announced (PRERELEASES below).
+# posted and the run does not fail. Drafts are never announced; pre-releases (such as v0.6.0-rc.1)
+# are, marked as dev builds (PRERELEASES below).
 # The format has no installer, so a release is announced with a link to its notes and no download.
 # Manual run: re-announce the latest release or pre-release, or post a connection test to the issues channel.
 name: Discord
@@ -33,5 +34,5 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           WHAT: ${{ inputs.what }}
           PRODUCT: bread-format
-          PRERELEASES: '0'
+          PRERELEASES: '1'
         run: python3 .github/scripts/discord_notify.py
