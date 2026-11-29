@@ -2,6 +2,14 @@
 
 Newest first.
 
+## 2026-11-29, the program data chunk
+
+- `chunk_versions` gains `PROG`, version 1: each program's own settings and documents, about the
+  whole file or one node, so that several programs (Breadslicer, Caliper, nudl) share a file and
+  each reads its own entries (#184).
+- `conformance_valid` is 23 and `conformance_invalid` 27: `valid/program-data`, and
+  `invalid/program-no-such-node`, `program-same-subject` and `program-bad-name`.
+
 ## 2026-11-23, the Python reader from Python 3.10
 
 - `second_reader_dependencies` stays 0, now counted on Python 3.14 or later: the reader runs on
