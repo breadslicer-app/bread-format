@@ -18,7 +18,8 @@
 //! what they hold; [`scene`] and [`mesh`] are the codecs of the scene chunk
 //! and of the mesh chunks it places, [`app`] carries the documents of the
 //! application chunks, [`preview`] the meshes that show supports to readers
-//! that do not rebuild them, [`surface`] the paint on the faces of models, and
+//! that do not rebuild them, [`surface`] the paint on the faces of models (with
+//! [`paint`] for the masks themselves), and
 //! [`role`] which leaves are supports or a raft rather than models.
 //! [`metadata`] says who made a file and how it may be used, and gives its
 //! parts lasting ids.
@@ -32,6 +33,7 @@ pub mod mesh;
 pub mod mesh_v2;
 mod meta;
 pub mod metadata;
+pub mod paint;
 mod parallel;
 pub mod preview;
 pub mod role;
@@ -51,6 +53,8 @@ mod tests_mesh;
 mod tests_mesh_v2;
 #[cfg(test)]
 mod tests_metadata;
+#[cfg(test)]
+mod tests_paint;
 #[cfg(test)]
 mod tests_preview;
 #[cfg(test)]
@@ -82,6 +86,14 @@ pub use meta::Meta;
 pub use metadata::{
     EncodeMetadataError, METADATA_TAG, METADATA_VERSION, MetadataEntry, TEXT_KEYS, UUID_KEY,
     decode_metadata, encode_metadata,
+};
+#[cfg(feature = "fingerprint")]
+pub use paint::mesh_fingerprint;
+pub use paint::{
+    DecodePaintError, EncodePaintError, FINGERPRINT_SIZE, MAX_PAINT_DEPTH, MUST_NOT_TOUCH,
+    MUST_TOUCH, PAINT_DETAIL, PAINT_SUPPORTS_BOTH_WAYS, PAINT_SUPPORTS_MUST_NOT_TOUCH,
+    PAINT_SUPPORTS_MUST_TOUCH, PaintDocument, PaintNode, PaintPiece, PaintRun, PaintRuns,
+    PaintTrees, PaintedTriangle, decode_paint, encode_paint,
 };
 pub use preview::{
     DecodePreviewsError, EncodePreviewsError, SUPPORT_PREVIEW_TAG, SUPPORT_PREVIEW_VERSION,
