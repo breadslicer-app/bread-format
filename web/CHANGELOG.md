@@ -2,6 +2,12 @@
 
 Newest first.
 
+## 2026-11-29, conformance files for the volume chunk
+
+- `conformance_valid` is 23 and `conformance_invalid` 31: the volume chunk (`VOLM`, #183) adds
+  `valid/volumes` and seven invalid `volume-*` files. `chunk_versions` and the specification's
+  version stay as they are until the version 3 release.
+
 ## 2026-11-23, the Python reader from Python 3.10
 
 - `second_reader_dependencies` stays 0, now counted on Python 3.14 or later: the reader runs on
