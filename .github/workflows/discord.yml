@@ -1,5 +1,6 @@
 # Announces published releases and public issue updates on the Discord server (PRODUCT below).
-# Secrets: DISCORD_WEBHOOK_RELEASES and (optional) DISCORD_WEBHOOK_ISSUES; without them nothing is
+# Secrets: BREADNEWS (releases) and (optional) BREADISSUES (issues), passed to the script as
+# DISCORD_WEBHOOK_RELEASES and DISCORD_WEBHOOK_ISSUES; without them nothing is
 # posted and the run does not fail. Drafts are never announced; pre-releases (such as v0.6.0-rc.1)
 # are, marked as release candidates (PRERELEASES and PRERELEASE_* below).
 # The format has no installer, so a release is announced with a link to its notes and no download.
@@ -29,8 +30,8 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Post to Discord
         env:
-          DISCORD_WEBHOOK_RELEASES: ${{ secrets.DISCORD_WEBHOOK_RELEASES }}
-          DISCORD_WEBHOOK_ISSUES: ${{ secrets.DISCORD_WEBHOOK_ISSUES }}
+          DISCORD_WEBHOOK_RELEASES: ${{ secrets.BREADNEWS }}
+          DISCORD_WEBHOOK_ISSUES: ${{ secrets.BREADISSUES }}
           GITHUB_TOKEN: ${{ github.token }}
           WHAT: ${{ inputs.what }}
           PRODUCT: bread-format
