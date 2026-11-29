@@ -26,9 +26,12 @@ use std::path::{Path, PathBuf};
 use bread_format::{
     BreadFile, BreadReader, BreadWriter, ChunkTag, Connectivity, DecodeMeshError, DecodeSceneError,
     HollowEntry, MESH_TAG, METADATA_TAG, Mesh, MeshCoding, Meta, MetadataEntry, Node, NodeKind,
-    ROLE_RAFT, ROLE_SUPPORTS, ROLE_TAG, ReadBreadError, ReadFileError, RoleEntry, SCENE_TAG,
-    SUPPORT_PREVIEW_TAG, Scene, SupportEntry, SupportPreview, SurfaceEntry, THUMBNAIL_TAG,
-    Transform, VertexCoding, encode_mesh, encode_mesh_v2_with, read_file, write_file,
+    PROGRAM_TAG, PaintDocument, PaintNode, PaintRun, PaintRuns, PaintTrees, PaintedTriangle,
+    ProgramEntry, ROLE_RAFT, ROLE_SUPPORTS, ROLE_TAG, ReadBreadError, ReadFileError, RoleEntry,
+    SCENE_TAG, SUPPORT_PREVIEW_TAG, Scene, SupportEntry, SupportPreview, SurfaceEntry,
+    THUMBNAIL_TAG, Transform, VOLUME_MODIFIER, VOLUME_NEGATIVE, VOLUME_SUPPORT_BLOCKER,
+    VOLUME_SUPPORT_ENFORCER, VOLUME_TAG, VOLUME_UNCUT, VertexCoding, VolumeEntry, encode_mesh,
+    encode_mesh_v2_with, encode_paint, read_file, write_file,
 };
 use sha2::{Digest, Sha256, Sha384};
 
@@ -147,12 +150,47 @@ const CASES: &[Case] = &[
         meshes: Writing::Auto,
     },
     Case {
+        name: "surface-tree",
+        description: "Two copies of a shared cube with paint that splits triangles (document \
+                      version 2). On the left copy, supports both ways (kind 3): triangle 0 \
+                      must touch all over, and triangles 4, 5 and 11 are split on one, two and \
+                      three sides, with a split inside a split; and detail (kind 0) at the \
+                      strengths 255, 3, 17, 18 and 128, which take one to ten groups. On the \
+                      right copy, supports both ways as version 1 runs.",
+        file: surface_tree,
+        skipped: &[],
+        meshes: Writing::Auto,
+    },
+    Case {
+        name: "surface-tree-ignored",
+        description: "Two copies of a shared cube with nine paint entries a reader treats as \
+                      absent. On the left copy: kind 3 with a value of 3, a split from \
+                      special corner 3, a node 33 deep, and a tree stream whose unused bits are \
+                      not 0. On the right copy: a gap of 0 after the first painted triangle, a \
+                      painted triangle past the mesh, paint made on another mesh, a document \
+                      version 9, and the reserved kind 4.",
+        file: surface_tree_ignored,
+        skipped: &[],
+        meshes: Writing::Auto,
+    },
+    Case {
         name: "roles",
         description: "A triangle on supports kept as data, beside supports made by another \
                       program and a raft, both kept as meshes. The role chunk names the posts \
                       leaf as supports and the plate leaf as a raft; the triangle is a model, \
                       and the supports leaf shows supports because a supports entry names it.",
         file: roles,
+        skipped: &[],
+        meshes: Writing::Auto,
+    },
+    Case {
+        name: "volumes",
+        description: "A model with every kind of volume: a support enforcer, a support blocker, \
+                      a modifier with its settings, and a negative volume with the model before \
+                      the cut, which no leaf shows. A hollowed model shares the enforcer's mesh, \
+                      and a raft stands under both. A reader that skips the volume chunk shows \
+                      the three leaves and none of the volumes.",
+        file: volumes,
         skipped: &[],
         meshes: Writing::Auto,
     },
@@ -180,6 +218,15 @@ const CASES: &[Case] = &[
                       one: a reader reads a malformed payload as no metadata at all.",
         file: triangle,
         skipped: &[(METADATA_TAG, 1, METADATA_MALFORMED)],
+        meshes: Writing::Auto,
+    },
+    Case {
+        name: "program-data",
+        description: "Two parts in a group, with program data: two documents of one program, \
+                      about the whole file and about the group, and one of another program, \
+                      about a part.",
+        file: program_data,
+        skipped: &[],
         meshes: Writing::Auto,
     },
     Case {
@@ -408,6 +455,150 @@ fn surface_paint() -> BreadFile {
     BreadFile { surface, ..file }
 }
 
+fn leaf_paint(value: u8) -> PaintNode {
+    PaintNode::Leaf(value)
+}
+
+fn split_paint(special: u8, children: Vec<PaintNode>) -> PaintNode {
+    PaintNode::Split { special, children }
+}
+
+/// A version 2 paint entry on `leaf`, made on `mesh`.
+fn tree_entry(leaf: usize, kind: u8, mesh: &Mesh, trees: Vec<(u32, PaintNode)>) -> SurfaceEntry {
+    let document = PaintDocument::Trees(PaintTrees {
+        triangle_count: mesh.triangles.len() as u32,
+        fingerprint: fingerprint(mesh),
+        triangles: trees
+            .into_iter()
+            .map(|(triangle, tree)| PaintedTriangle { triangle, tree })
+            .collect(),
+    });
+    SurfaceEntry {
+        leaf,
+        kind,
+        version: 2,
+        document: encode_paint(&document).unwrap(),
+    }
+}
+
+/// A version 2 paint document by hand, for documents the crate does not
+/// write: the gaps, then the trees as a list of 4-bit groups.
+fn raw_tree_entry(leaf: usize, kind: u8, mesh: &Mesh, gaps: &[u32], groups: &[u8]) -> SurfaceEntry {
+    let mut document = (mesh.triangles.len() as u32).to_le_bytes().to_vec();
+    document.extend(fingerprint(mesh));
+    document.extend((gaps.len() as u32).to_le_bytes());
+    for gap in gaps {
+        document.extend(gap.to_le_bytes());
+    }
+    let mut stream = Vec::new();
+    for (i, &group) in groups.iter().enumerate() {
+        if i % 2 == 0 {
+            stream.push(group);
+        } else {
+            *stream.last_mut().unwrap() |= group << 4;
+        }
+    }
+    document.extend((stream.len() as u32).to_le_bytes());
+    document.extend(stream);
+    SurfaceEntry {
+        leaf,
+        kind,
+        version: 2,
+        document,
+    }
+}
+
+fn surface_tree() -> BreadFile {
+    let file = shared_mesh();
+    let mesh = &file.scene.meshes[0];
+    let both_ways = vec![
+        (0, leaf_paint(1)),
+        (4, split_paint(2, vec![leaf_paint(2), leaf_paint(0)])),
+        (
+            5,
+            split_paint(
+                1,
+                vec![
+                    leaf_paint(1),
+                    split_paint(
+                        0,
+                        vec![leaf_paint(2), leaf_paint(1), leaf_paint(0), leaf_paint(2)],
+                    ),
+                    leaf_paint(0),
+                ],
+            ),
+        ),
+        (
+            11,
+            split_paint(
+                0,
+                vec![
+                    leaf_paint(0),
+                    leaf_paint(1),
+                    leaf_paint(2),
+                    split_paint(2, vec![leaf_paint(1), leaf_paint(2)]),
+                ],
+            ),
+        ),
+    ];
+    let detail = vec![
+        (1, leaf_paint(255)),
+        (
+            2,
+            split_paint(
+                0,
+                vec![
+                    leaf_paint(3),
+                    leaf_paint(17),
+                    leaf_paint(18),
+                    leaf_paint(128),
+                ],
+            ),
+        ),
+    ];
+    let runs = PaintDocument::Runs(PaintRuns {
+        triangle_count: 12,
+        fingerprint: fingerprint(mesh),
+        runs: [(2, 1), (3, 0), (1, 2), (6, 0)]
+            .map(|(length, value)| PaintRun { length, value })
+            .to_vec(),
+    });
+    let surface = vec![
+        tree_entry(0, 0, mesh, detail),
+        tree_entry(0, 3, mesh, both_ways),
+        SurfaceEntry {
+            leaf: 1,
+            kind: 3,
+            version: 1,
+            document: encode_paint(&runs).unwrap(),
+        },
+    ];
+    BreadFile { surface, ..file }
+}
+
+fn surface_tree_ignored() -> BreadFile {
+    let file = shared_mesh();
+    let mesh = &file.scene.meshes[0];
+    // A chain of 33 splits of one side: each split's first stored child, its
+    // last, splits again, and leaves close every level.
+    let mut deep = vec![1; 33];
+    deep.extend([4; 34]);
+    let mut unknown_version = tree_entry(1, 3, mesh, vec![(0, leaf_paint(1))]);
+    unknown_version.version = 9;
+    let surface = vec![
+        raw_tree_entry(0, 0, mesh, &[3], &[1 | (3 << 2), 4, 4]),
+        raw_tree_entry(0, 1, mesh, &[0], &deep),
+        raw_tree_entry(0, 2, mesh, &[0], &[4, 4]),
+        raw_tree_entry(0, 3, mesh, &[7], &[12, 0]),
+        raw_tree_entry(1, 0, mesh, &[2, 0], &[4, 4]),
+        raw_tree_entry(1, 1, mesh, &[12], &[4]),
+        tree_entry(1, 2, &triangle_mesh([0, 1, 2]), vec![(0, leaf_paint(1))]),
+        unknown_version,
+        tree_entry(1, 4, mesh, vec![(0, leaf_paint(1))]),
+    ];
+    BreadFile { surface, ..file }
+}
+
 fn two_parts() -> BreadFile {
     let group = Node {
         meta: Some(Meta {
@@ -431,6 +622,23 @@ fn two_parts() -> BreadFile {
             ..Scene::default()
         },
         ..BreadFile::default()
+    }
+}
+
+fn program_data() -> BreadFile {
+    let entry = |program: &str, node, version, document: &str| ProgramEntry {
+        program: program.into(),
+        node,
+        version,
+        document: document.as_bytes().to_vec(),
+    };
+    BreadFile {
+        program_data: vec![
+            entry("example-measurer", Some(1), 1, "lid_thickness_mm = 1.5\n"),
+            entry("example-slicer", None, 1, "layer_height_mm = 0.2\n"),
+            entry("example-slicer", Some(2), 3, "supports = \"tree\"\n"),
+        ],
+        ..two_parts()
     }
 }
 
@@ -493,9 +701,7 @@ fn slicer_data() -> BreadFile {
         }],
         thumbnail: None,
         support_previews: Vec::new(),
-        surface: Vec::new(),
-        roles: Vec::new(),
-        metadata: Vec::new(),
+        ..BreadFile::default()
     }
 }
 
@@ -591,6 +797,99 @@ fn roles() -> BreadFile {
         ],
         ..BreadFile::default()
     }
+}
+
+/// `scale` times the identity, then moved by `translation`.
+fn scaled(scale: f64, translation: [f64; 3]) -> Option<Transform> {
+    Some(Transform {
+        linear: [[scale, 0.0, 0.0], [0.0, scale, 0.0], [0.0, 0.0, scale]],
+        translation,
+    })
+}
+
+fn volume(model: usize, kind: u8, mesh: usize, transform: Option<Transform>) -> VolumeEntry {
+    VolumeEntry {
+        model,
+        kind,
+        mesh,
+        transform,
+        ..VolumeEntry::default()
+    }
+}
+
+/// A model with a volume of every kind, a hollowed model, and a raft under
+/// both. The model's leaf shows it already cut; meshes 1 to 5 and the
+/// hollow's original are shown by no leaf.
+fn volumes() -> BreadFile {
+    BreadFile {
+        scene: Scene {
+            meshes: vec![
+                cube_mesh("cut"),
+                cube_mesh("uncut"),
+                cube_mesh("enforcer"),
+                cube_mesh("blocker"),
+                cube_mesh("modifier"),
+                cube_mesh("negative"),
+                cube_mesh("plate"),
+                cube_mesh("hollow"),
+                cube_mesh("solid"),
+            ],
+            nodes: vec![
+                leaf(named("model"), moved([0.0, 0.0, 1.0]), 0),
+                leaf(named("plate"), None, 6),
+                leaf(named("hollowed"), moved([3.0, 0.0, 1.0]), 7),
+            ],
+            roots: vec![0, 1, 2],
+            ..Scene::default()
+        },
+        hollows: vec![HollowEntry {
+            model: 2,
+            original: 8,
+            generator: "example".into(),
+            version: 1,
+            document: b"hollows document".to_vec(),
+        }],
+        roles: vec![RoleEntry {
+            leaf: 1,
+            role: ROLE_RAFT,
+        }],
+        volumes: volume_entries(),
+        ..BreadFile::default()
+    }
+}
+
+fn volume_entries() -> Vec<VolumeEntry> {
+    vec![
+        VolumeEntry {
+            name: Some("under the overhang".into()),
+            ..volume(
+                0,
+                VOLUME_SUPPORT_ENFORCER,
+                2,
+                scaled(0.25, [0.0, 0.0, -0.25]),
+            )
+        },
+        volume(
+            0,
+            VOLUME_SUPPORT_BLOCKER,
+            3,
+            scaled(0.25, [0.75, 0.75, 0.0]),
+        ),
+        VolumeEntry {
+            generator: "example".into(),
+            version: 1,
+            document: b"infill = 40".to_vec(),
+            ..volume(0, VOLUME_MODIFIER, 4, scaled(0.5, [0.25, 0.25, 0.25]))
+        },
+        volume(0, VOLUME_NEGATIVE, 5, scaled(0.5, [0.5, 0.5, 0.5])),
+        volume(0, VOLUME_UNCUT, 1, None),
+        volume(
+            2,
+            VOLUME_SUPPORT_ENFORCER,
+            2,
+            scaled(0.25, [0.0, 0.0, -0.25]),
+        ),
+    ]
 }
 
 /// A model on supports: the triangle, raised 5 above the plate, and its
@@ -864,6 +1163,48 @@ fn document(
     Json::Object(fields)
 }
 
+/// What a reader finds in a paint document it keeps: the triangles with a
+/// value other than 0 somewhere, each with its pieces, depth first and
+/// children first to last, their corners as weights over the triangle's.
+fn painted(paint: &PaintDocument) -> Json {
+    let whole = PaintNode::Leaf;
+    let triangles: Vec<(u32, PaintNode)> = match paint {
+        PaintDocument::Runs(runs) => runs
+            .values()
+            .enumerate()
+            .filter(|&(_, value)| value != 0)
+            .map(|(triangle, value)| (triangle as u32, whole(value)))
+            .collect(),
+        PaintDocument::Trees(trees) => trees
+            .triangles
+            .iter()
+            .filter(|painted| painted.tree.max_value() != 0)
+            .map(|painted| (painted.triangle, painted.tree.clone()))
+            .collect(),
+    };
+    Json::List(
+        triangles
+            .iter()
+            .map(|(triangle, tree)| {
+                let pieces = tree.pieces();
+                let pieces = pieces.iter().map(|piece| {
+                    let corners = piece.corners.iter().map(|weights| {
+                        Json::List(weights.iter().copied().map(Json::float).collect())
+                    });
+                    Json::Object(vec![
+                        ("corners", Json::List(corners.collect())),
+                        ("value", Json::int(u32::from(piece.value))),
+                    ])
+                });
+                Json::Object(vec![
+                    ("triangle", Json::int(*triangle)),
+                    ("pieces", Json::List(pieces.collect())),
+                ])
+            })
+            .collect(),
+    )
+}
+
 /// A payload carried without being read: `null`, or its size and SHA-256.
 fn payload(payload: Option<&[u8]>) -> Json {
     Json::or_null(payload, |payload| {
@@ -931,10 +1272,37 @@ fn describe(description: &str, file: &BreadFile) -> String {
             ("role", Json::int(u32::from(entry.role))),
         ])
     });
+    let volumes = file.volumes.iter().map(|entry| {
+        let fields = vec![
+            ("model", Json::index(entry.model)),
+            ("kind", Json::int(u32::from(entry.kind))),
+            ("mesh", Json::index(entry.mesh)),
+            ("name", Json::or_null(entry.name.as_deref(), Json::text)),
+            (
+                "transform",
+                Json::or_null(entry.transform.as_ref(), transform),
+            ),
+        ];
+        document(fields, &entry.generator, entry.version, &entry.document)
+    });
     let surface = file.surface.iter().map(|entry| {
+        let mesh = scene.leaf_mesh(entry.leaf).unwrap();
         Json::Object(vec![
             ("leaf", Json::index(entry.leaf)),
             ("kind", Json::int(u32::from(entry.kind))),
+            ("version", Json::int(entry.version)),
+            ("document_size", Json::index(entry.document.len())),
+            ("document_sha256", sha256(entry.document.iter().copied())),
+            (
+                "paint",
+                Json::or_null(entry.paint(mesh), |paint| painted(&paint)),
+            ),
+        ])
+    });
+    let program_data = file.program_data.iter().map(|entry| {
+        Json::Object(vec![
+            ("program", Json::text(&entry.program)),
+            ("subject", Json::or_null(entry.node, Json::index)),
             ("version", Json::int(entry.version)),
             ("document_size", Json::index(entry.document.len())),
             ("document_sha256", sha256(entry.document.iter().copied())),
@@ -959,6 +1327,8 @@ fn describe(description: &str, file: &BreadFile) -> String {
         ("surface", Json::List(surface.collect())),
         ("roles", Json::List(roles.collect())),
         ("metadata", Json::List(metadata.collect())),
+        ("program_data", Json::List(program_data.collect())),
+        ("volumes", Json::List(volumes.collect())),
     ]);
     let mut out = String::new();
     json.write(&mut out, 0);
@@ -1036,7 +1406,20 @@ fn generate(case: &Case) -> (Vec<u8>, String) {
     let bytes = write_file(&file, Vec::new()).expect("the case writes");
     let bytes = with_meshes(bytes, &file, case.meshes);
     let bytes = with_skipped(bytes, case.skipped);
-    let back = read_file(bytes.as_slice()).expect("the case reads");
+    let mut back = read_file(bytes.as_slice()).expect("the case reads");
+    // The crate carries the chunks it does not know: the skipped ones of
+    // tags it does not read come back as they were written.
+    let carried: Vec<(ChunkTag, u16, Vec<u8>)> = std::mem::take(&mut back.other_chunks)
+        .into_iter()
+        .map(|chunk| (chunk.tag, chunk.version, chunk.payload))
+        .collect();
+    let unknown: Vec<(ChunkTag, u16, Vec<u8>)> = case
+        .skipped
+        .iter()
+        .filter(|&&(tag, _, _)| bread_format::supported_version(tag).is_none())
+        .map(|&(tag, version, payload)| (tag, version, payload.to_vec()))
+        .collect();
+    assert!(carried == unknown, "{} carries other chunks", case.name);
     assert!(back == file, "{} does not come back the same", case.name);
     let json = describe(case.description, &back);
     (bytes, json)
@@ -1304,6 +1687,85 @@ const INVALID: &[Invalid] = &[
         reason: "malformed",
         chunk: Some(ROLE_TAG),
         bytes: role_on_a_model,
+    },
+    Invalid {
+        name: "program-no-such-node",
+        description: "The program data file with an entry about node 3, which the scene does \
+                      not have.",
+        reason: "malformed",
+        chunk: Some(PROGRAM_TAG),
+        bytes: program_no_such_node,
+    },
+    Invalid {
+        name: "program-same-subject",
+        description: "The program data file with two entries of one program about the group.",
+        reason: "malformed",
+        chunk: Some(PROGRAM_TAG),
+        bytes: program_same_subject,
+    },
+    Invalid {
+        name: "program-bad-name",
+        description: "The program data file with an entry whose program name starts with an \
+                      uppercase letter.",
+        reason: "malformed",
+        chunk: Some(PROGRAM_TAG),
+        bytes: program_bad_name,
+    },
+    Invalid {
+        name: "volume-no-such-model",
+        description: "The volumes file with its blocker belonging to node 9, which the scene does \
+                      not have.",
+        reason: "malformed",
+        chunk: Some(VOLUME_TAG),
+        bytes: volume_no_such_model,
+    },
+    Invalid {
+        name: "volume-no-such-mesh",
+        description: "The volumes file with its blocker naming mesh 20, which the file does not \
+                      have.",
+        reason: "malformed",
+        chunk: Some(VOLUME_TAG),
+        bytes: volume_no_such_mesh,
+    },
+    Invalid {
+        name: "volume-shown",
+        description: "The volumes file with its blocker naming the cut model's mesh, which a leaf \
+                      shows: a volume never prints.",
+        reason: "malformed",
+        chunk: Some(VOLUME_TAG),
+        bytes: volume_shown,
+    },
+    Invalid {
+        name: "volume-of-a-raft",
+        description: "The volumes file with its blocker belonging to the plate, a leaf the role \
+                      chunk names as a raft.",
+        reason: "malformed",
+        chunk: Some(VOLUME_TAG),
+        bytes: volume_of_a_raft,
+    },
+    Invalid {
+        name: "volume-cut-without-uncut",
+        description: "The volumes file without the model before the cut, though the model has a \
+                      negative volume.",
+        reason: "malformed",
+        chunk: Some(VOLUME_TAG),
+        bytes: volume_cut_without_uncut,
+    },
+    Invalid {
+        name: "volume-uncut-moved",
+        description: "The volumes file with the model before the cut moved, though it is in the \
+                      leaf's own space.",
+        reason: "malformed",
+        chunk: Some(VOLUME_TAG),
+        bytes: volume_uncut_moved,
+    },
+    Invalid {
+        name: "volume-cuts-a-hollow",
+        description: "The volumes file with a negative volume and a model before the cut given \
+                      to the hollowed model.",
+        reason: "malformed",
+        chunk: Some(VOLUME_TAG),
+        bytes: volume_cuts_a_hollow,
     },
 ];
 
@@ -1709,6 +2171,48 @@ fn roles_with(entries: &[(u32, u8)]) -> Vec<u8> {
     file_of(&chunks)
 }
 
+/// The program data file with its program data chunk replaced by `entries`:
+/// a program name, a subject, a document version and a document each.
+fn program_data_with(entries: &[(&str, u32, u32, &str)]) -> Vec<u8> {
+    let bytes = write_file(&program_data(), Vec::new()).expect("the program data case writes");
+    let mut reader = BreadReader::new(bytes.as_slice()).expect("the header reads");
+    let mut chunks = Vec::new();
+    while let Some(chunk) = reader.next_chunk().expect("the chunk reads") {
+        let mut payload = chunk.payload;
+        if chunk.tag == PROGRAM_TAG {
+            payload = (entries.len() as u32).to_le_bytes().to_vec();
+            for &(program, subject, version, document) in entries {
+                payload.extend((program.len() as u32).to_le_bytes());
+                payload.extend(program.as_bytes());
+                payload.extend(subject.to_le_bytes());
+                payload.extend(version.to_le_bytes());
+                payload.extend((document.len() as u32).to_le_bytes());
+                payload.extend(document.as_bytes());
+            }
+        }
+        chunks.push((chunk.tag, chunk.version, payload));
+    }
+    file_of(&chunks)
+}
+
+fn program_no_such_node() -> Vec<u8> {
+    program_data_with(&[
+        ("example-slicer", u32::MAX, 1, "layer_height_mm = 0.2\n"),
+        ("example-slicer", 3, 1, "supports = false\n"),
+    ])
+}
+
+fn program_same_subject() -> Vec<u8> {
+    program_data_with(&[
+        ("example-slicer", 2, 1, "supports = \"tree\"\n"),
+        ("example-slicer", 2, 1, "supports = false\n"),
+    ])
+}
+
+fn program_bad_name() -> Vec<u8> {
+    program_data_with(&[("Example-slicer", u32::MAX, 1, "layer_height_mm = 0.2\n")])
+}
+
 fn two_metadata_chunks() -> Vec<u8> {
     let bytes = write_file(&metadata(), Vec::new()).expect("the metadata case writes");
     let mut reader = BreadReader::new(bytes.as_slice()).expect("the header reads");
@@ -1738,6 +2242,96 @@ fn role_on_a_model() -> Vec<u8> {
     roles_with(&[(2, ROLE_SUPPORTS), (0, ROLE_RAFT)])
 }
 
+/// The volumes file with its volume payload replaced by `entries`, laid out
+/// by hand, so that it can break the rules a writer keeps.
+fn volumes_with(entries: &[VolumeEntry]) -> Vec<u8> {
+    let bytes = write_file(&volumes(), Vec::new()).expect("the volumes case writes");
+    let mut reader = BreadReader::new(bytes.as_slice()).expect("the header reads");
+    let mut chunks = Vec::new();
+    while let Some(chunk) = reader.next_chunk().expect("the chunk reads") {
+        let mut payload = chunk.payload;
+        if chunk.tag == VOLUME_TAG {
+            payload = (entries.len() as u32).to_le_bytes().to_vec();
+            for entry in entries {
+                payload.extend((entry.model as u32).to_le_bytes());
+                payload.push(entry.kind);
+                payload.extend((entry.mesh as u32).to_le_bytes());
+                match &entry.name {
+                    None => payload.push(0),
+                    Some(name) => {
+                        payload.push(1);
+                        payload.extend((name.len() as u32).to_le_bytes());
+                        payload.extend(name.as_bytes());
+                    }
+                }
+                match &entry.transform {
+                    None => payload.push(0),
+                    Some(transform) => {
+                        payload.push(1);
+                        let values = transform.linear.as_flattened().iter();
+                        for value in values.chain(&transform.translation) {
+                            payload.extend(value.to_le_bytes());
+                        }
+                    }
+                }
+                payload.extend((entry.generator.len() as u32).to_le_bytes());
+                payload.extend(entry.generator.as_bytes());
+                payload.extend(entry.version.to_le_bytes());
+                payload.extend((entry.document.len() as u32).to_le_bytes());
+                payload.extend(&entry.document);
+            }
+        }
+        chunks.push((chunk.tag, chunk.version, payload));
+    }
+    file_of(&chunks)
+}
+
+/// The volumes file's entries with the blocker, the second, changed.
+fn volumes_with_blocker(edit: impl FnOnce(&mut VolumeEntry)) -> Vec<u8> {
+    let mut entries = volume_entries();
+    edit(&mut entries[1]);
+    volumes_with(&entries)
+}
+
+fn volume_no_such_model() -> Vec<u8> {
+    volumes_with_blocker(|blocker| blocker.model = 9)
+}
+
+fn volume_no_such_mesh() -> Vec<u8> {
+    volumes_with_blocker(|blocker| blocker.mesh = 20)
+}
+
+fn volume_shown() -> Vec<u8> {
+    volumes_with_blocker(|blocker| blocker.mesh = 0)
+}
+
+fn volume_of_a_raft() -> Vec<u8> {
+    volumes_with_blocker(|blocker| blocker.model = 1)
+}
+
+fn volume_cut_without_uncut() -> Vec<u8> {
+    let mut entries = volume_entries();
+    entries.retain(|entry| entry.kind != VOLUME_UNCUT);
+    volumes_with(&entries)
+}
+
+fn volume_uncut_moved() -> Vec<u8> {
+    let mut entries = volume_entries();
+    for entry in &mut entries {
+        if entry.kind == VOLUME_UNCUT {
+            entry.transform = moved([0.0, 0.0, 1.0]);
+        }
+    }
+    volumes_with(&entries)
+}
+
+fn volume_cuts_a_hollow() -> Vec<u8> {
+    let mut entries = volume_entries();
+    entries.push(volume(2, VOLUME_NEGATIVE, 5, None));
+    entries.push(volume(2, VOLUME_UNCUT, 8, None));
+    volumes_with(&entries)
+}
+
 /// The reason code of `err`, and the chunk it is about, as the README names
 /// them.
 fn reason(err: &ReadFileError) -> (&'static str, Option<ChunkTag>) {
@@ -1757,6 +2351,10 @@ fn reason(err: &ReadFileError) -> (&'static str, Option<ChunkTag>) {
         ReadFileError::Roles(_) | ReadFileError::RoleConflict { .. } => {
             ("malformed", Some(ROLE_TAG))
         }
+        ReadFileError::Volumes(_) | ReadFileError::VolumeConflict { .. } => {
+            ("malformed", Some(VOLUME_TAG))
+        }
+        ReadFileError::ProgramData(_) => ("malformed", Some(PROGRAM_TAG)),
         other => panic!("no conformance file expects this error: {other}"),
     }
 }

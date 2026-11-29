@@ -12,7 +12,7 @@ expansion = "Bit-exact Representation of Editable Assembly Data"
 extension = ".bread"
 magic = "42 52 45 41 44 00 0D 0A"
 container_version = 1
-chunk_versions = { SCNE = 1, MESH = 2, THMB = 1, PROJ = 1, SUPP = 2, HOLW = 2, SPRV = 1, SURF = 1, ROLE = 1, META = 1 }
+chunk_versions = { SCNE = 1, MESH = 2, THMB = 1, PROJ = 1, SUPP = 2, HOLW = 2, SPRV = 1, SURF = 1, ROLE = 1, META = 1, PROG = 1, VOLM = 1 }
 mesh_versions_read = [1, 2]
 spec_status = "frozen"          # version 2, tag spec-v2 (version 1: spec-v1)
 license = "Apache-2.0"
@@ -279,20 +279,20 @@ date = 2026-11-11
 # --- Conformance ---------------------------------------------------------------
 
 [facts.conformance_valid]
-value = 22
+value = 26
 unit = "files"
 what = "valid conformance files, each with a JSON of what it holds"
-source = "conformance/valid on main (roles and the three metadata files added for version 2 of the spec)"
+source = "conformance/valid on main (roles and the three metadata files added for version 2 of the spec; program-data for the program data chunk; volumes for the volume chunk, #183; surface-tree and surface-tree-ignored for paint that splits triangles, #182)"
 derive = "files('conformance/valid/*.bread')"
-date = 2026-11-21
+date = 2026-11-29
 
 [facts.conformance_invalid]
-value = 24
+value = 34
 unit = "files"
 what = "invalid conformance files, each with the reason a reader must refuse it for"
-source = "conformance/invalid on main (two-frames added in the read-through for version 1; the four role-* and two-metadata-chunks for version 2 of the spec)"
+source = "conformance/invalid on main (two-frames added in the read-through for version 1; the four role-* and two-metadata-chunks for version 2 of the spec; the three program-* for the program data chunk; the seven volume-* for the volume chunk, #183)"
 derive = "files('conformance/invalid/*.bread')"
-date = 2026-11-21
+date = 2026-11-29
 
 # --- The second reader ------------------------------------------------------------
 # notes/second-reader.md

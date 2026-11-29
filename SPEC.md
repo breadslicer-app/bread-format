@@ -664,6 +664,8 @@ file](#44-reading-a-file)).
 | `SURF` | 1 | at most one | paint on the faces of models | [10](#10-surface-paint-surf) |
 | `ROLE` | 1 | at most one | what each leaf is: a model, supports or a raft | [11](#11-roles-role) |
 | `META` | 1 | at most one | who made the file, its license, and lasting ids for its parts | [12](#12-metadata-meta) |
+| `PROG` | 1 | at most one | program data: each program's own settings and documents | [13](#13-program-data-prog) |
+| `VOLM` | 1 | at most one | volumes that act on a model without printing: support enforcers and blockers, modifiers and negative volumes | [14](#14-volumes-volm) |
 
 *Version* is the chunk version this document describes. A reader that reads a tag MUST refuse a file
 that holds a different number of chunks of that tag than *Per file* allows.
@@ -672,7 +674,10 @@ A new official chunk, or a new version of one, is added to this table by a chang
 
 ### 7.2 Private chunks
 
-A program can store data of its own in a private chunk, without an official tag:
+A program can store data of its own in a private chunk, without an official tag. Most programs
+need none: the program data chunk ([13](#13-program-data-prog)) keeps a document for each program
+under an official tag, where program names never clash and readers check what the documents are
+about. A private chunk follows these rules:
 
 - A private chunk MUST NOT change what the official chunks mean. A reader that skips it MUST still
   read the rest of the file right: the same meshes, placed by the same scene.
@@ -699,8 +704,8 @@ application chunks so far come from Breadslicer, the slicer the format started i
 
 The payload is Breadslicer's project settings document, with no envelope: a UTF-8 TOML document
 that starts with its own version, holding the printer, the resin and the export format. Another
-program SHOULD keep settings of its own in a private chunk ([7.2](#72-private-chunks)), not in
-`PROJ`.
+program SHOULD keep settings of its own in the program data chunk ([13](#13-program-data-prog)),
+not in `PROJ`.
 
 A reader that skips `PROJ` sees the same scene, without the settings it was prepared with.
 
@@ -752,9 +757,10 @@ model's leaf shows the hollow, which is what prints. The document describes the 
 made, the hollowing settings and the drain holes, so the program that wrote it can hollow the
 original again with new settings or drains.
 
-The original is a mesh of the file like any other, but usually no leaf shows it: a reader that does
-not use `HOLW` keeps it without drawing it ([5.4](#54-placing-the-meshes)), so it never appears on
-top of the hollow. A leaf may still show it, for example a solid copy of the same model, since a
+The original is in the same space as the hollow: it is placed like the model's leaf, with the
+leaf's world transform, wherever the leaf is shown ([5.4](#54-placing-the-meshes)). The original is
+a mesh of the file like any other, but usually no leaf shows it: a reader that does not use `HOLW`
+keeps it without drawing it, so it never appears on top of the hollow. A leaf may still show it, for example a solid copy of the same model, since a
 mesh several leaves show is stored once.
 
 A reader that skips `HOLW` sees the hollowed models, as they will print, without their originals.
@@ -859,8 +865,10 @@ program that drops the `SUPP` chunk MUST drop the preview with it.
 ## 10. Surface paint (`SURF`)
 
 Surface paint is what a person painted on the faces of a model: details to keep, or where supports
-must or must not touch. Each entry is one mask over the triangles of one leaf's mesh. It is
-optional, and nothing else in the file depends on it. This section describes chunk version 1.
+must or must not touch. Each entry is one mask over the triangles of one leaf's mesh: one value per
+triangle (document version 1), or a tree per triangle that splits it into smaller pieces, each with
+its own value (document version 2). It is optional, and nothing else in the file depends on it.
+This section describes chunk version 1.
 
 ### 10.1 Layout
 
@@ -868,12 +876,22 @@ optional, and nothing else in the file depends on it. This section describes chu
 |---|---|---|
 | entries | count | how many entries follow |
 | leaf | `u32` | the node index of the painted leaf in the scene chunk ([5](#5-scene-scne)) |
-| kind | `u8` | what the paint means: `0` detail, `1` supports must touch, `2` supports must not touch |
+| kind | `u8` | what the paint means: `0` detail, `1` supports must touch, `2` supports must not touch, `3` supports, both ways |
 | document version | `u32` | the version of the entry's document |
 | document | byte string | the mask, as below |
 
-The last four fields repeat for every entry, so each entry takes at least 13 bytes. Kinds 3 to 255
+The last four fields repeat for every entry, so each entry takes at least 13 bytes. Kinds 4 to 255
 are reserved.
+
+The kind says what a value means:
+
+- In kinds 0, 1 and 2, a value is how strongly the paint holds: `0` bare, `255` fully painted, the
+  values between a soft brush's.
+- In kind 3, one mask says both where supports must touch and where they must not, as a support
+  brush paints them together: `0` bare, `1` supports must touch, `2` supports must not touch. Other
+  values are not allowed ([10.2](#102-reading-it)).
+
+Either document version can hold any kind.
 
 Document version 1:
 
@@ -883,7 +901,7 @@ Document version 1:
 | fingerprint | 48 bytes | the SHA-384 digest of the painted mesh, as below |
 | runs | count | how many runs follow |
 | length | `u32` | how many triangles the run covers |
-| value | `u8` | their value: `0` bare, `255` fully painted, the values between a soft brush's |
+| value | `u8` | their value, as the kind says |
 
 The last two fields repeat for every run, so each run takes 5 bytes. The runs give the value of
 every triangle in the mesh's order ([6.1](#61-what-is-kept)), the first run starting at the first
@@ -895,12 +913,88 @@ each vertex in order, the bits of x, y and z as `u32`s; the triangle count as a 
 triangle in order, its three vertex indices as `u32`s, first corner first. The mesh's name and
 comment are not part of it.
 
+Document version 2:
+
+| Field | Type | Meaning |
+|---|---|---|
+| triangle count | `u32` | how many triangles the painted mesh has |
+| fingerprint | 48 bytes | the SHA-384 digest of the painted mesh, as in version 1 |
+| painted | count | how many triangles have a tree |
+| gap | `u32` | for the first painted triangle, its index; for each later one, how far past the previous painted triangle it is |
+| trees | byte string | the tree of every painted triangle, in the same order, one after the other, as a bit stream ([6.6](#66-version-2)) |
+
+The gap repeats for every painted triangle, so each takes 4 bytes. Nothing follows the trees. A
+triangle that is not painted has the value `0` all over.
+
+A **tree** says how a triangle is split into pieces, and the value of each piece. It is made of
+**nodes**, read from the bit stream in groups of 4 bits. A group is a number from 0 to 15: its
+first bit is the least significant. A node starts with one group *g*:
+
+- If *g* mod 4 is 0, the node is a **leaf**, a piece of the triangle, and *g* div 4 is its value,
+  0 to 2. When *g* div 4 is 3, the value goes on in the next groups: each group of 15 adds 15, and
+  the first group that is not 15 ends it and adds its own number. The value is 3 plus what the
+  groups add, so 3 to 17 takes one more group, 18 to 32 two, and so on. A value is at most 255.
+- Otherwise the node is **split**. *g* mod 4, from 1 to 3, is how many sides of the triangle are
+  split, and the node has one child more than that: 2, 3 or 4. *g* div 4 is the node's **special
+  corner**, 0 to 2. The node's children follow it, each a whole node with its own children: the
+  last child first, the first child last.
+
+The root, the first node of a tree, is the whole triangle, with its corners *A*₀, *A*₁, *A*₂ as the
+mesh stores them, first corner first ([6.1](#61-what-is-kept)). A split node with corners
+(*C*₀, *C*₁, *C*₂) and special corner *s* names its corners from the special one:
+*P*₀ = *C*ₛ, *P*₁ = *C*ₛ₊₁ and *P*₂ = *C*ₛ₊₂, indices taken modulo 3. *M*ᵢⱼ is the midpoint of
+*P*ᵢ and *P*ⱼ. Its children, first to last, have these corners, in this order:
+
+| Sides split | Children |
+|---|---|
+| 1 | (*P*₀, *P*₁, *M*₁₂), (*M*₁₂, *P*₂, *P*₀) |
+| 2 | (*P*₀, *M*₀₁, *M*₂₀), (*M*₀₁, *P*₁, *M*₂₀), (*P*₁, *P*₂, *M*₂₀) |
+| 3 | (*P*₀, *M*₀₁, *M*₂₀), (*M*₀₁, *P*₁, *M*₁₂), (*M*₁₂, *P*₂, *M*₂₀), (*M*₀₁, *M*₁₂, *M*₂₀) |
+
+So one side split halves the side across from the special corner; two sides split halve the two
+sides that meet at it; three sides split make four triangles. Every corner of every piece is a
+mix of *A*₀, *A*₁ and *A*₂ whose weights are multiples of 2⁻ᵈ, *d* being the piece's depth: a
+reader that keeps the weights, not the points, keeps the pieces exactly. Like the transforms
+([5.4](#54-placing-the-meshes)), the points SHOULD be computed in `f64`.
+
+The pieces depend on the tree alone: a split uses the midpoints of its own node's sides, whatever
+the pieces around it do, so every tree this section allows has pieces, and they cover the triangle
+exactly once, each wound like it. Where a split side borders a piece that does not split that side,
+the midpoint is a corner of one piece and lies inside a side of the other, and both stay as they
+are. A program that shares a midpoint between neighbouring pieces, as painters do, builds the same
+pieces for the trees painters write. For a tree they never write, it may take a corner of a
+neighbouring piece in place of a midpoint and build pieces that fold over each other; the pieces
+above are still what the tree means.
+
+A node's **depth** is 0 for the root and one more than its parent's for every other node. A node
+deeper than 32 makes the document malformed. Real paint is far shallower: each level halves
+sides, and 32 levels make pieces billions of times smaller than their triangle.
+
+The document is malformed when:
+
+- a gap after the first is 0, or a painted triangle's index is not less than the triangle count;
+- a split node's special corner is 3, or a node is deeper than 32;
+- a value is more than 255;
+- the bit stream ends inside a tree, or goes on after the last tree, or the unused bits of its last
+  byte are not 0.
+
+Each node takes at least one group, so a tree stream of *L* bytes holds at most 2*L* nodes: a
+reader can check what it allocates against that before reading the trees
+([3.3](#33-malformed-payloads)).
+
+*Informative.* The trees are the ones filament slicers write in 3MF files for each painted
+triangle, as a string of hex digits, one digit per group, whose last digit holds the first group.
+A program converts between the two without losing anything.
+
 A writer:
 
 - MUST name leaves only, and MUST NOT write two entries with the same leaf and kind;
 - SHOULD write the entries in increasing order of leaf, then kind, and the chunk after the
   application chunks and before the `MESH` chunks;
-- SHOULD write no entry for a support leaf ([`SUPP`](#supp-supports)), whose mesh is empty.
+- SHOULD write no entry for a support leaf ([`SUPP`](#supp-supports)), whose mesh is empty;
+- SHOULD NOT write a kind 3 entry and a kind 1 or 2 entry for the same leaf;
+- SHOULD list in a document of version 2 only triangles that have a value other than `0`
+  somewhere.
 
 ### 10.2 Reading it
 
@@ -911,7 +1005,9 @@ A reader that reads `SURF`:
 - MUST NOT refuse the file for what a document holds. It SHOULD treat each of these entries as
   absent: one of a reserved kind; one whose document version is newer than the ones it supports; one
   whose document is malformed; one whose triangle count or fingerprint does not match the leaf's mesh;
-  and one whose runs do not cover exactly that many triangles.
+  one whose runs do not cover exactly that many triangles; and one of kind 3 with a value above `2`.
+- SHOULD, when it uses kind 3 and finds a kind 3 entry and a kind 1 or 2 entry for the same leaf,
+  use the kind 3 entry.
 
 A program that changes a leaf's mesh and writes the file back SHOULD repaint it, or drop its paint.
 Leaving it is harmless, since the fingerprint no longer matches, but it takes room for nothing.
@@ -1033,3 +1129,157 @@ chunk ([7.1](#71-official-chunks)). Then:
 
 A program that changes a node keeps its metadata. A program that writes a file back without some of
 its nodes drops the entries about them.
+
+## 13. Program data (`PROG`)
+
+Several programs can work on the same file: a resin slicer, a filament slicer, a measuring tool.
+They share the scene and the meshes, and what means the same to all of them, such as the metadata
+and the surface paint. What belongs to one program alone, such as its settings for the whole file or
+for one object, it keeps in this chunk, as documents of its own. Each program reads its own entries
+and leaves the others alone. The chunk is optional, and nothing else in the file depends on it.
+This section describes chunk version 1.
+
+### 13.1 Layout
+
+| Field | Type | Meaning |
+|---|---|---|
+| entries | count | how many entries follow |
+| program | byte string | the name of the program the entry belongs to, such as `nudl` |
+| subject | `u32` | what the entry is about: a node index in the scene chunk ([5](#5-scene-scne)), or `FFFFFFFF` for the whole file |
+| document version | `u32` | the program's own version of the document |
+| document | byte string | the document: whatever the program makes of it |
+
+The last four fields repeat for every entry, so each entry takes at least 17 bytes.
+
+A program name is 1 to 64 bytes of lowercase ASCII letters, digits, `.`, `-` and `_`, the first of
+them a letter, as a metadata key is ([12.1](#121-layout)). It names the program, not its version,
+which goes in the document version or the document. Names are not registered: a program picks its
+own name, and SHOULD pick one that another program is unlikely to use.
+
+A subject that is a node can be any node: a leaf, or a group that stands for an object made of
+several parts.
+
+A writer:
+
+- MUST NOT write two entries with the same program and subject;
+- MUST NOT write a program name that breaks the rules above;
+- SHOULD write the entries in increasing order of program name, bytewise, then of subject, and the
+  chunk after the application chunks and before the surface paint chunk.
+
+### 13.2 Reading it
+
+A reader that reads `PROG`:
+
+- MUST refuse the chunk as malformed if a program name breaks the rules of 13.1;
+- MUST refuse the file if an entry's subject is neither a node of the scene nor `FFFFFFFF`, or if
+  two entries have the same program and subject;
+- MUST NOT refuse the file for what a document holds. A program SHOULD treat its own entries whose
+  document version is newer than the ones it supports, or whose document it cannot read, as absent.
+  It treats the entries of other programs as absent too.
+
+A program that writes the file back SHOULD keep the entries of other programs as they are. A
+program that writes it back without some of its nodes drops the entries about them, and one that
+changes which index a node has gives each entry the node's new index, or drops it.
+
+A reader that skips `PROG` reads the same scene, without the programs' documents.
+
+## 14. Volumes (`VOLM`)
+
+A volume is a mesh that belongs to a model and acts on it without being printed: a region where
+supports must go, where they must not touch, where the model prints with other settings, or that
+was cut away from the model. Filament slicers keep such volumes with each object. The volume chunk
+lists them. It is optional: a reader that skips it sees every model as it prints, and no volume
+([14.2](#142-reading-it)). This section describes chunk version 1.
+
+A volume's mesh is a mesh of the file that no leaf shows, so a reader that does not read this chunk
+keeps it without drawing it ([5.4](#54-placing-the-meshes)). A volume belongs to one model, the leaf
+it acts on, and is placed in that leaf's own space: it moves with the model, and with every copy of
+it.
+
+### 14.1 Layout
+
+| Field | Type | Meaning |
+|---|---|---|
+| entries | count | how many entries follow |
+| model | `u32` | the node index of the model's leaf in the scene chunk ([5](#5-scene-scne)) |
+| kind | `u8` | what the entry is: `1` support enforcer, `2` support blocker, `3` modifier, `4` negative volume, `5` the model before it was cut |
+| mesh | `u32` | the index of the entry's mesh ([5.1](#51-layout)) |
+| name | optional string | the entry's name |
+| has transform | `u8` | `0`: the identity, and nothing follows. `1`: twelve `f64` follow. |
+| linear part | 9 `f64` | the 3 × 3 matrix *M*, row by row; present only when *has transform* is `1` |
+| translation | 3 `f64` | the vector *t*; present only when *has transform* is `1` |
+| generator | byte string | the name of what wrote the document, as UTF-8 text, such as `nudl`; empty when there is no document |
+| document version | `u32` | the generator's own version of the document |
+| document | byte string | the document |
+
+The fields from *model* on repeat for every entry, so each entry takes at least 23 bytes. Kinds 0 and
+6 to 255 are reserved.
+
+The transform takes a point of the entry's mesh to the model leaf's own space, the space of the mesh
+the leaf shows, the way a node's transform takes a point to its parent's space
+([5.2](#52-records)). A program that shows a volume shows it with *W*(leaf) ∘ *T*(entry), for every
+place the leaf is shown ([5.4](#54-placing-the-meshes)).
+
+What each kind means:
+
+- **Support enforcer (`1`).** Supports go where the model's surface inside the volume needs them,
+  even where the program's settings would leave them out.
+- **Support blocker (`2`).** No support touches the model's surface inside the volume. Kinds 1 and 2
+  say for a region what surface paint of kinds 1 and 2 says for triangles ([10.1](#101-layout)).
+- **Modifier (`3`).** Inside the volume, the model prints with other settings. The document holds
+  them, in the generator's own format.
+- **Negative volume (`4`).** The volume was cut away from the model. The model's leaf shows the
+  model already cut, which is what prints; the entry keeps the volume, so a program can move it or
+  change it and cut again.
+- **The model before it was cut (`5`).** The model's mesh before its negative volumes were cut
+  away, in the leaf's own space, so it has no transform. A program that changes the negative
+  volumes cuts them from this mesh again.
+
+The document of a modifier holds its settings. For the other kinds it holds whatever the generator
+keeps about the entry, such as how a volume was made, and it is usually empty.
+
+A writer:
+
+- MUST name, as a model, a leaf that is a model: not the support leaf of a
+  [`SUPP`](#supp-supports) entry, and not a leaf the role chunk names as supports or as a raft
+  ([11](#11-roles-role));
+- MUST NOT name, in an entry of kinds 1 to 4, a mesh that a leaf shows, directly or through a mesh
+  resource: a volume never prints. The mesh of a kind 5 entry may be shown, for example by an uncut
+  copy of the same model, as an original of `HOLW` may ([7.3](#holw-hollowed-models));
+- MUST write a kind 5 entry with no transform;
+- MUST give a model that has a negative volume exactly one kind 5 entry, and MUST NOT give a kind 5
+  entry to a model without one;
+- MUST NOT give a negative volume to the model of a `HOLW` entry. Its leaf shows the hollow, and
+  `HOLW` keeps the solid it was hollowed from: this version does not say whether a cut comes before
+  or after the hollowing. A program that needs both cuts the model first, and keeps the cut solid as
+  the original of the hollow, without the negative volumes;
+- MUST NOT write a reserved kind;
+- SHOULD write the entries in increasing order of model, then kind, and the chunk after the role
+  chunk and before the `MESH` chunks.
+
+Several entries may name the same mesh, such as one enforcer that several models share: a mesh is
+stored once, however many entries name it.
+
+### 14.2 Reading it
+
+A reader that reads `VOLM`:
+
+- MUST refuse the chunk as malformed if a generator name is not valid UTF-8;
+- MUST refuse the file if an entry's model names no node of the scene, or a node that is not a
+  leaf, or if its mesh names no mesh;
+- for the entries of kinds 1 to 5, MUST refuse the file if a model is the support leaf of a `SUPP`
+  entry, or a leaf the role chunk names as supports or as a raft; if a leaf shows the mesh of an
+  entry of kinds 1 to 4; if a kind 5 entry has a transform; if a model has a negative volume and no
+  kind 5 entry, a kind 5 entry and no negative volume, or two kind 5 entries; or if the model of a
+  `HOLW` entry has an entry of kind 4 or 5;
+- SHOULD treat as absent an entry of a reserved kind, and a modifier whose generator it does not
+  know or whose document version is newer than the ones it supports: the model then prints with
+  its own settings there.
+
+A reader that skips `VOLM` sees each model as its leaf shows it: what prints, negative volumes
+already cut. No leaf shows a volume, so it never shows one. It prints without the enforcers, the
+blockers and the modifiers.
+
+A program that writes a file back without a model drops the entries of that model. A program that
+changes a model's mesh SHOULD check that its volumes still belong where they are, and a program
+that changes a model's negative volumes writes the cut model again.

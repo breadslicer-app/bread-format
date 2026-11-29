@@ -5,6 +5,24 @@ What changes in each release of the `bread-format` crate. The format itself is d
 version 1 open in every later release. Before the freeze, a release could read files of an older release differently,
 and each release said how.
 
+## Unreleased
+
+- **Volumes** (`VOLM`, `SPEC.md` section 14): meshes that belong to a model and act on it without
+  printing. `BreadFile::volumes` lists `VolumeEntry` values: the model's leaf, a kind
+  (`VOLUME_SUPPORT_ENFORCER`, `VOLUME_SUPPORT_BLOCKER`, `VOLUME_MODIFIER`, `VOLUME_NEGATIVE`, and
+  `VOLUME_UNCUT`, the model before its negative volumes were cut), a mesh no leaf shows, a name,
+  a transform into the model leaf's own space, and a generator's document, such as a modifier's
+  settings. The model's leaf shows a cut model already cut, so a reader that skips the chunk
+  prints the right shape. The reader refuses a volume that belongs to no leaf, to a support leaf
+  or to a raft, a volume a leaf shows, a moved uncut model, negative volumes without exactly one
+  uncut model (or the other way round), and negative volumes on a hollowed model; it carries a
+  reserved kind as it is. New conformance files: `valid/volumes` and seven in `invalid/` named
+  `volume-*`.
+- `SPEC.md`, `HOLW`: the original is placed like the model's leaf. A clarification: nothing
+  changes in the layout.
+- `BreadFile` has a new field, `volumes`: code that builds one field by field adds it as
+  `Vec::new()`, or ends with `..BreadFile::default()`.
+
 ## 0.5.0 (2026-11-21)
 
 Version 2 of the format adds chunks to version 1. Files valid by version 1 open and are written as

@@ -66,6 +66,7 @@ not know, so programs can keep data of their own beside the official chunks.
 | `SPRV` | Support previews: meshes that show a slicer's supports to programs that cannot rebuild them. |
 | `SURF` | Paint on the faces of models. |
 | `PROJ`, `SUPP`, `HOLW` | A slicer's settings, editable supports and hollows. |
+| `PROG` | Each program's own settings and documents, for the whole file or one part. |
 
 ## In this repository
 

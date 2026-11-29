@@ -22,6 +22,14 @@ workspace = true
 crc32fast = "1.5.0"
 meshopt = "0.7"
 zstd = { version = "0.13", default-features = false }
+# The mesh fingerprint that names the mesh a paint document was made on
+# (`paint::mesh_fingerprint`), and the check that uses it
+# (`SurfaceEntry::paint`).
+sha2 = { version = "0.10", default-features = false, optional = true }
+
+[features]
+default = ["fingerprint"]
+fingerprint = ["dep:sha2"]
 
 [dev-dependencies]
 sha2 = "0.10"

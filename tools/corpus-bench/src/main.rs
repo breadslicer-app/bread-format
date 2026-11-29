@@ -299,14 +299,7 @@ fn one_leaf(mesh: Mesh) -> BreadFile {
             subtrees: Vec::new(),
             roots: vec![0],
         },
-        settings: None,
-        supports: Vec::new(),
-        hollows: Vec::new(),
-        thumbnail: None,
-        support_previews: Vec::new(),
-        surface: Vec::new(),
-        roles: Vec::new(),
-        metadata: Vec::new(),
+        ..BreadFile::default()
     }
 }
 
