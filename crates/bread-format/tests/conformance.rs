@@ -28,7 +28,9 @@ use bread_format::{
     HollowEntry, MESH_TAG, METADATA_TAG, Mesh, MeshCoding, Meta, MetadataEntry, Node, NodeKind,
     ROLE_RAFT, ROLE_SUPPORTS, ROLE_TAG, ReadBreadError, ReadFileError, RoleEntry, SCENE_TAG,
     SUPPORT_PREVIEW_TAG, Scene, SupportEntry, SupportPreview, SurfaceEntry, THUMBNAIL_TAG,
-    Transform, VertexCoding, encode_mesh, encode_mesh_v2_with, read_file, write_file,
+    Transform, VOLUME_MODIFIER, VOLUME_NEGATIVE, VOLUME_SUPPORT_BLOCKER, VOLUME_SUPPORT_ENFORCER,
+    VOLUME_TAG, VOLUME_UNCUT, VertexCoding, VolumeEntry, encode_mesh, encode_mesh_v2_with,
+    read_file, write_file,
 };
 use sha2::{Digest, Sha256, Sha384};
 
@@ -153,6 +155,17 @@ const CASES: &[Case] = &[
                       leaf as supports and the plate leaf as a raft; the triangle is a model, \
                       and the supports leaf shows supports because a supports entry names it.",
         file: roles,
+        skipped: &[],
+        meshes: Writing::Auto,
+    },
+    Case {
+        name: "volumes",
+        description: "A model with every kind of volume: a support enforcer, a support blocker, \
+                      a modifier with its settings, and a negative volume with the model before \
+                      the cut, which no leaf shows. A hollowed model shares the enforcer's mesh, \
+                      and a raft stands under both. A reader that skips the volume chunk shows \
+                      the three leaves and none of the volumes.",
+        file: volumes,
         skipped: &[],
         meshes: Writing::Auto,
     },
@@ -496,6 +509,7 @@ fn slicer_data() -> BreadFile {
         surface: Vec::new(),
         roles: Vec::new(),
         metadata: Vec::new(),
+        volumes: Vec::new(),
     }
 }
 
@@ -591,6 +605,99 @@ fn roles() -> BreadFile {
         ],
         ..BreadFile::default()
     }
+}
+
+/// `scale` times the identity, then moved by `translation`.
+fn scaled(scale: f64, translation: [f64; 3]) -> Option<Transform> {
+    Some(Transform {
+        linear: [[scale, 0.0, 0.0], [0.0, scale, 0.0], [0.0, 0.0, scale]],
+        translation,
+    })
+}
+
+fn volume(model: usize, kind: u8, mesh: usize, transform: Option<Transform>) -> VolumeEntry {
+    VolumeEntry {
+        model,
+        kind,
+        mesh,
+        transform,
+        ..VolumeEntry::default()
+    }
+}
+
+/// A model with a volume of every kind, a hollowed model, and a raft under
+/// both. The model's leaf shows it already cut; meshes 1 to 5 and the
+/// hollow's original are shown by no leaf.
+fn volumes() -> BreadFile {
+    BreadFile {
+        scene: Scene {
+            meshes: vec![
+                cube_mesh("cut"),
+                cube_mesh("uncut"),
+                cube_mesh("enforcer"),
+                cube_mesh("blocker"),
+                cube_mesh("modifier"),
+                cube_mesh("negative"),
+                cube_mesh("plate"),
+                cube_mesh("hollow"),
+                cube_mesh("solid"),
+            ],
+            nodes: vec![
+                leaf(named("model"), moved([0.0, 0.0, 1.0]), 0),
+                leaf(named("plate"), None, 6),
+                leaf(named("hollowed"), moved([3.0, 0.0, 1.0]), 7),
+            ],
+            roots: vec![0, 1, 2],
+            ..Scene::default()
+        },
+        hollows: vec![HollowEntry {
+            model: 2,
+            original: 8,
+            generator: "example".into(),
+            version: 1,
+            document: b"hollows document".to_vec(),
+        }],
+        roles: vec![RoleEntry {
+            leaf: 1,
+            role: ROLE_RAFT,
+        }],
+        volumes: volume_entries(),
+        ..BreadFile::default()
+    }
+}
+
+fn volume_entries() -> Vec<VolumeEntry> {
+    vec![
+        VolumeEntry {
+            name: Some("under the overhang".into()),
+            ..volume(
+                0,
+                VOLUME_SUPPORT_ENFORCER,
+                2,
+                scaled(0.25, [0.0, 0.0, -0.25]),
+            )
+        },
+        volume(
+            0,
+            VOLUME_SUPPORT_BLOCKER,
+            3,
+            scaled(0.25, [0.75, 0.75, 0.0]),
+        ),
+        VolumeEntry {
+            generator: "example".into(),
+            version: 1,
+            document: b"infill = 40".to_vec(),
+            ..volume(0, VOLUME_MODIFIER, 4, scaled(0.5, [0.25, 0.25, 0.25]))
+        },
+        volume(0, VOLUME_NEGATIVE, 5, scaled(0.5, [0.5, 0.5, 0.5])),
+        volume(0, VOLUME_UNCUT, 1, None),
+        volume(
+            2,
+            VOLUME_SUPPORT_ENFORCER,
+            2,
+            scaled(0.25, [0.0, 0.0, -0.25]),
+        ),
+    ]
 }
 
 /// A model on supports: the triangle, raised 5 above the plate, and its
@@ -931,6 +1038,19 @@ fn describe(description: &str, file: &BreadFile) -> String {
             ("role", Json::int(u32::from(entry.role))),
         ])
     });
+    let volumes = file.volumes.iter().map(|entry| {
+        let fields = vec![
+            ("model", Json::index(entry.model)),
+            ("kind", Json::int(u32::from(entry.kind))),
+            ("mesh", Json::index(entry.mesh)),
+            ("name", Json::or_null(entry.name.as_deref(), Json::text)),
+            (
+                "transform",
+                Json::or_null(entry.transform.as_ref(), transform),
+            ),
+        ];
+        document(fields, &entry.generator, entry.version, &entry.document)
+    });
     let surface = file.surface.iter().map(|entry| {
         Json::Object(vec![
             ("leaf", Json::index(entry.leaf)),
@@ -959,6 +1079,7 @@ fn describe(description: &str, file: &BreadFile) -> String {
         ("surface", Json::List(surface.collect())),
         ("roles", Json::List(roles.collect())),
         ("metadata", Json::List(metadata.collect())),
+        ("volumes", Json::List(volumes.collect())),
     ]);
     let mut out = String::new();
     json.write(&mut out, 0);
@@ -1304,6 +1425,62 @@ const INVALID: &[Invalid] = &[
         reason: "malformed",
         chunk: Some(ROLE_TAG),
         bytes: role_on_a_model,
+    },
+    Invalid {
+        name: "volume-no-such-model",
+        description: "The volumes file with its blocker belonging to node 9, which the scene does \
+                      not have.",
+        reason: "malformed",
+        chunk: Some(VOLUME_TAG),
+        bytes: volume_no_such_model,
+    },
+    Invalid {
+        name: "volume-no-such-mesh",
+        description: "The volumes file with its blocker naming mesh 20, which the file does not \
+                      have.",
+        reason: "malformed",
+        chunk: Some(VOLUME_TAG),
+        bytes: volume_no_such_mesh,
+    },
+    Invalid {
+        name: "volume-shown",
+        description: "The volumes file with its blocker naming the cut model's mesh, which a leaf \
+                      shows: a volume never prints.",
+        reason: "malformed",
+        chunk: Some(VOLUME_TAG),
+        bytes: volume_shown,
+    },
+    Invalid {
+        name: "volume-of-a-raft",
+        description: "The volumes file with its blocker belonging to the plate, a leaf the role \
+                      chunk names as a raft.",
+        reason: "malformed",
+        chunk: Some(VOLUME_TAG),
+        bytes: volume_of_a_raft,
+    },
+    Invalid {
+        name: "volume-cut-without-uncut",
+        description: "The volumes file without the model before the cut, though the model has a \
+                      negative volume.",
+        reason: "malformed",
+        chunk: Some(VOLUME_TAG),
+        bytes: volume_cut_without_uncut,
+    },
+    Invalid {
+        name: "volume-uncut-moved",
+        description: "The volumes file with the model before the cut moved, though it is in the \
+                      leaf's own space.",
+        reason: "malformed",
+        chunk: Some(VOLUME_TAG),
+        bytes: volume_uncut_moved,
+    },
+    Invalid {
+        name: "volume-cuts-a-hollow",
+        description: "The volumes file with a negative volume and a model before the cut given \
+                      to the hollowed model.",
+        reason: "malformed",
+        chunk: Some(VOLUME_TAG),
+        bytes: volume_cuts_a_hollow,
     },
 ];
 
@@ -1738,6 +1915,96 @@ fn role_on_a_model() -> Vec<u8> {
     roles_with(&[(2, ROLE_SUPPORTS), (0, ROLE_RAFT)])
 }
 
+/// The volumes file with its volume payload replaced by `entries`, laid out
+/// by hand, so that it can break the rules a writer keeps.
+fn volumes_with(entries: &[VolumeEntry]) -> Vec<u8> {
+    let bytes = write_file(&volumes(), Vec::new()).expect("the volumes case writes");
+    let mut reader = BreadReader::new(bytes.as_slice()).expect("the header reads");
+    let mut chunks = Vec::new();
+    while let Some(chunk) = reader.next_chunk().expect("the chunk reads") {
+        let mut payload = chunk.payload;
+        if chunk.tag == VOLUME_TAG {
+            payload = (entries.len() as u32).to_le_bytes().to_vec();
+            for entry in entries {
+                payload.extend((entry.model as u32).to_le_bytes());
+                payload.push(entry.kind);
+                payload.extend((entry.mesh as u32).to_le_bytes());
+                match &entry.name {
+                    None => payload.push(0),
+                    Some(name) => {
+                        payload.push(1);
+                        payload.extend((name.len() as u32).to_le_bytes());
+                        payload.extend(name.as_bytes());
+                    }
+                }
+                match &entry.transform {
+                    None => payload.push(0),
+                    Some(transform) => {
+                        payload.push(1);
+                        let values = transform.linear.as_flattened().iter();
+                        for value in values.chain(&transform.translation) {
+                            payload.extend(value.to_le_bytes());
+                        }
+                    }
+                }
+                payload.extend((entry.generator.len() as u32).to_le_bytes());
+                payload.extend(entry.generator.as_bytes());
+                payload.extend(entry.version.to_le_bytes());
+                payload.extend((entry.document.len() as u32).to_le_bytes());
+                payload.extend(&entry.document);
+            }
+        }
+        chunks.push((chunk.tag, chunk.version, payload));
+    }
+    file_of(&chunks)
+}
+
+/// The volumes file's entries with the blocker, the second, changed.
+fn volumes_with_blocker(edit: impl FnOnce(&mut VolumeEntry)) -> Vec<u8> {
+    let mut entries = volume_entries();
+    edit(&mut entries[1]);
+    volumes_with(&entries)
+}
+
+fn volume_no_such_model() -> Vec<u8> {
+    volumes_with_blocker(|blocker| blocker.model = 9)
+}
+
+fn volume_no_such_mesh() -> Vec<u8> {
+    volumes_with_blocker(|blocker| blocker.mesh = 20)
+}
+
+fn volume_shown() -> Vec<u8> {
+    volumes_with_blocker(|blocker| blocker.mesh = 0)
+}
+
+fn volume_of_a_raft() -> Vec<u8> {
+    volumes_with_blocker(|blocker| blocker.model = 1)
+}
+
+fn volume_cut_without_uncut() -> Vec<u8> {
+    let mut entries = volume_entries();
+    entries.retain(|entry| entry.kind != VOLUME_UNCUT);
+    volumes_with(&entries)
+}
+
+fn volume_uncut_moved() -> Vec<u8> {
+    let mut entries = volume_entries();
+    for entry in &mut entries {
+        if entry.kind == VOLUME_UNCUT {
+            entry.transform = moved([0.0, 0.0, 1.0]);
+        }
+    }
+    volumes_with(&entries)
+}
+
+fn volume_cuts_a_hollow() -> Vec<u8> {
+    let mut entries = volume_entries();
+    entries.push(volume(2, VOLUME_NEGATIVE, 5, None));
+    entries.push(volume(2, VOLUME_UNCUT, 8, None));
+    volumes_with(&entries)
+}
+
 /// The reason code of `err`, and the chunk it is about, as the README names
 /// them.
 fn reason(err: &ReadFileError) -> (&'static str, Option<ChunkTag>) {
@@ -1756,6 +2023,9 @@ fn reason(err: &ReadFileError) -> (&'static str, Option<ChunkTag>) {
         ReadFileError::Scene(DecodeSceneError::Malformed) => ("malformed", Some(SCENE_TAG)),
         ReadFileError::Roles(_) | ReadFileError::RoleConflict { .. } => {
             ("malformed", Some(ROLE_TAG))
+        }
+        ReadFileError::Volumes(_) | ReadFileError::VolumeConflict { .. } => {
+            ("malformed", Some(VOLUME_TAG))
         }
         other => panic!("no conformance file expects this error: {other}"),
     }
