@@ -16,8 +16,8 @@ These rules come before everything else in `web/`. Each one says why.
    test benches beyond what `web/` says.
 3. **No competing products.** Slicers and other products are not named. Other file formats are:
    STL, OBJ, 3MF, glTF. Libraries the format stands on are named with credit: Zstandard,
-   meshoptimizer (by Arseny Kapoulkine). The author's own programs are named: Breadslicer, and
-   Caliper, a mesh repair program (`notes/caliper.md`). Rule 6 holds for them too: the page does
+   meshoptimizer (by Arseny Kapoulkine). The author's own programs are named: Breadslicer,
+   Caliper, a mesh repair program (`notes/caliper.md`), and nudl, a filament slicer. Rule 6 holds for them too: the page does
    not say a program supports `.bread` in a release until that release has happened.
 4. **The repository is public** since 2026-11-13 (`project.repository` in `facts.toml`): the page
    links to it, to `SPEC.md`, the conformance files and the code. Links go to `main` or to a tag,

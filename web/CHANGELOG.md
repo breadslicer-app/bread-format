@@ -8,6 +8,8 @@ Newest first.
   versions. The crate on crates.io stays at its published version until 0.6.0 is published there.
   The specification is version 3, frozen at the tag `spec-v3`.
 - `rules.md`, rule 5: the page quotes the specification as of `spec-v3`.
+- `rules.md`, rule 3: nudl, the author's filament slicer, is named with Breadslicer and Caliper.
+  Rule 6 holds for it: the page says it reads or writes `.bread` once a release of it does.
 - `notes/faq.md` and `notes/implementers.md`: the specification is version 3.
 
 ## 2026-11-29, paint that splits triangles
