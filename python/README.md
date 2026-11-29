@@ -41,7 +41,7 @@ for leaf, mesh, transform in bread.placements():
 | `thumbnail` | the `THMB` payload, a PNG, or `None` |
 | `supports`, `hollows` | the `SUPP` and `HOLW` entries |
 | `support_previews` | each support leaf with a preview, mapped to its mesh |
-| `surface` | the `SURF` entries; `entry.values(mesh)` gives the paint of each triangle |
+| `surface` | the `SURF` entries; `entry.pieces(mesh)` gives the painted triangles and their pieces, and `entry.values(mesh)` the value of each triangle of a version 1 document |
 | `metadata` | the `META` entries a reader keeps: each has `node` (`None` for the whole file), `key` and `value`, and `text` or `uuid` for the registered keys |
 | `roles` | the `ROLE` entries: each `leaf` that is not a model, and its `role`, `1` supports or `2` a raft (`is_known` is false for a reserved role, which means a model) |
 
