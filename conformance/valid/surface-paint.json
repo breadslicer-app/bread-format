@@ -41,14 +41,70 @@
       "kind": 0,
       "version": 1,
       "document_size": 66,
-      "document_sha256": "6d2b95df4676ffa48ed8056f65e4507ff31abd7d21027a22f7ab3b8a549332c3"
+      "document_sha256": "6d2b95df4676ffa48ed8056f65e4507ff31abd7d21027a22f7ab3b8a549332c3",
+      "paint": [
+        {
+          "triangle": 0,
+          "pieces": [
+            {
+              "corners": [
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0]
+              ],
+              "value": 255
+            }
+          ]
+        },
+        {
+          "triangle": 1,
+          "pieces": [
+            {
+              "corners": [
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0]
+              ],
+              "value": 255
+            }
+          ]
+        }
+      ]
     },
     {
       "leaf": 0,
       "kind": 2,
       "version": 1,
       "document_size": 71,
-      "document_sha256": "9189c853b22fa210e8fa537e2396b7b63e9c0857f58ade77bc1b79c6778ccf5b"
+      "document_sha256": "9189c853b22fa210e8fa537e2396b7b63e9c0857f58ade77bc1b79c6778ccf5b",
+      "paint": [
+        {
+          "triangle": 4,
+          "pieces": [
+            {
+              "corners": [
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0]
+              ],
+              "value": 128
+            }
+          ]
+        },
+        {
+          "triangle": 5,
+          "pieces": [
+            {
+              "corners": [
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0]
+              ],
+              "value": 128
+            }
+          ]
+        }
+      ]
     }
   ],
   "roles": [],

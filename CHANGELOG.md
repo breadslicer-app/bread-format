@@ -7,7 +7,7 @@ and each release said how.
 
 ## Unreleased
 
-- **Volumes** (`VOLM`, `SPEC.md` section 13): meshes that belong to a model and act on it without
+- **Volumes** (`VOLM`, `SPEC.md` section 14): meshes that belong to a model and act on it without
   printing. `BreadFile::volumes` lists `VolumeEntry` values: the model's leaf, a kind
   (`VOLUME_SUPPORT_ENFORCER`, `VOLUME_SUPPORT_BLOCKER`, `VOLUME_MODIFIER`, `VOLUME_NEGATIVE`, and
   `VOLUME_UNCUT`, the model before its negative volumes were cut), a mesh no leaf shows, a name,

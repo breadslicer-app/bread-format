@@ -86,6 +86,7 @@ def file_json(bread) -> dict:
                 "version": p.version,
                 "document_size": len(p.document),
                 "document_sha256": hashlib.sha256(p.document).hexdigest(),
+                "paint": paint_json(p.pieces(leaf_mesh(bread, p.leaf))),
             }
             for p in bread.surface
         ],
@@ -113,6 +114,19 @@ def file_json(bread) -> dict:
             for v in bread.volumes
         ],
     }
+
+
+def leaf_mesh(bread, leaf):
+    return bread.meshes[bread.scene.mesh_of(leaf)]
+
+
+def paint_json(pieces):
+    if pieces is None:
+        return None
+    return [
+        {"triangle": t, "pieces": [{"corners": [list(c) for c in corners], "value": v} for corners, v in p]}
+        for t, p in pieces
+    ]
 
 
 def meta_value(entry):

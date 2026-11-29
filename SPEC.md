@@ -865,8 +865,10 @@ program that drops the `SUPP` chunk MUST drop the preview with it.
 ## 10. Surface paint (`SURF`)
 
 Surface paint is what a person painted on the faces of a model: details to keep, or where supports
-must or must not touch. Each entry is one mask over the triangles of one leaf's mesh. It is
-optional, and nothing else in the file depends on it. This section describes chunk version 1.
+must or must not touch. Each entry is one mask over the triangles of one leaf's mesh: one value per
+triangle (document version 1), or a tree per triangle that splits it into smaller pieces, each with
+its own value (document version 2). It is optional, and nothing else in the file depends on it.
+This section describes chunk version 1.
 
 ### 10.1 Layout
 
@@ -874,12 +876,22 @@ optional, and nothing else in the file depends on it. This section describes chu
 |---|---|---|
 | entries | count | how many entries follow |
 | leaf | `u32` | the node index of the painted leaf in the scene chunk ([5](#5-scene-scne)) |
-| kind | `u8` | what the paint means: `0` detail, `1` supports must touch, `2` supports must not touch |
+| kind | `u8` | what the paint means: `0` detail, `1` supports must touch, `2` supports must not touch, `3` supports, both ways |
 | document version | `u32` | the version of the entry's document |
 | document | byte string | the mask, as below |
 
-The last four fields repeat for every entry, so each entry takes at least 13 bytes. Kinds 3 to 255
+The last four fields repeat for every entry, so each entry takes at least 13 bytes. Kinds 4 to 255
 are reserved.
+
+The kind says what a value means:
+
+- In kinds 0, 1 and 2, a value is how strongly the paint holds: `0` bare, `255` fully painted, the
+  values between a soft brush's.
+- In kind 3, one mask says both where supports must touch and where they must not, as a support
+  brush paints them together: `0` bare, `1` supports must touch, `2` supports must not touch. Other
+  values are not allowed ([10.2](#102-reading-it)).
+
+Either document version can hold any kind.
 
 Document version 1:
 
@@ -889,7 +901,7 @@ Document version 1:
 | fingerprint | 48 bytes | the SHA-384 digest of the painted mesh, as below |
 | runs | count | how many runs follow |
 | length | `u32` | how many triangles the run covers |
-| value | `u8` | their value: `0` bare, `255` fully painted, the values between a soft brush's |
+| value | `u8` | their value, as the kind says |
 
 The last two fields repeat for every run, so each run takes 5 bytes. The runs give the value of
 every triangle in the mesh's order ([6.1](#61-what-is-kept)), the first run starting at the first
@@ -901,12 +913,88 @@ each vertex in order, the bits of x, y and z as `u32`s; the triangle count as a 
 triangle in order, its three vertex indices as `u32`s, first corner first. The mesh's name and
 comment are not part of it.
 
+Document version 2:
+
+| Field | Type | Meaning |
+|---|---|---|
+| triangle count | `u32` | how many triangles the painted mesh has |
+| fingerprint | 48 bytes | the SHA-384 digest of the painted mesh, as in version 1 |
+| painted | count | how many triangles have a tree |
+| gap | `u32` | for the first painted triangle, its index; for each later one, how far past the previous painted triangle it is |
+| trees | byte string | the tree of every painted triangle, in the same order, one after the other, as a bit stream ([6.6](#66-version-2)) |
+
+The gap repeats for every painted triangle, so each takes 4 bytes. Nothing follows the trees. A
+triangle that is not painted has the value `0` all over.
+
+A **tree** says how a triangle is split into pieces, and the value of each piece. It is made of
+**nodes**, read from the bit stream in groups of 4 bits. A group is a number from 0 to 15: its
+first bit is the least significant. A node starts with one group *g*:
+
+- If *g* mod 4 is 0, the node is a **leaf**, a piece of the triangle, and *g* div 4 is its value,
+  0 to 2. When *g* div 4 is 3, the value goes on in the next groups: each group of 15 adds 15, and
+  the first group that is not 15 ends it and adds its own number. The value is 3 plus what the
+  groups add, so 3 to 17 takes one more group, 18 to 32 two, and so on. A value is at most 255.
+- Otherwise the node is **split**. *g* mod 4, from 1 to 3, is how many sides of the triangle are
+  split, and the node has one child more than that: 2, 3 or 4. *g* div 4 is the node's **special
+  corner**, 0 to 2. The node's children follow it, each a whole node with its own children: the
+  last child first, the first child last.
+
+The root, the first node of a tree, is the whole triangle, with its corners *A*₀, *A*₁, *A*₂ as the
+mesh stores them, first corner first ([6.1](#61-what-is-kept)). A split node with corners
+(*C*₀, *C*₁, *C*₂) and special corner *s* names its corners from the special one:
+*P*₀ = *C*ₛ, *P*₁ = *C*ₛ₊₁ and *P*₂ = *C*ₛ₊₂, indices taken modulo 3. *M*ᵢⱼ is the midpoint of
+*P*ᵢ and *P*ⱼ. Its children, first to last, have these corners, in this order:
+
+| Sides split | Children |
+|---|---|
+| 1 | (*P*₀, *P*₁, *M*₁₂), (*M*₁₂, *P*₂, *P*₀) |
+| 2 | (*P*₀, *M*₀₁, *M*₂₀), (*M*₀₁, *P*₁, *M*₂₀), (*P*₁, *P*₂, *M*₂₀) |
+| 3 | (*P*₀, *M*₀₁, *M*₂₀), (*M*₀₁, *P*₁, *M*₁₂), (*M*₁₂, *P*₂, *M*₂₀), (*M*₀₁, *M*₁₂, *M*₂₀) |
+
+So one side split halves the side across from the special corner; two sides split halve the two
+sides that meet at it; three sides split make four triangles. Every corner of every piece is a
+mix of *A*₀, *A*₁ and *A*₂ whose weights are multiples of 2⁻ᵈ, *d* being the piece's depth: a
+reader that keeps the weights, not the points, keeps the pieces exactly. Like the transforms
+([5.4](#54-placing-the-meshes)), the points SHOULD be computed in `f64`.
+
+The pieces depend on the tree alone: a split uses the midpoints of its own node's sides, whatever
+the pieces around it do, so every tree this section allows has pieces, and they cover the triangle
+exactly once, each wound like it. Where a split side borders a piece that does not split that side,
+the midpoint is a corner of one piece and lies inside a side of the other, and both stay as they
+are. A program that shares a midpoint between neighbouring pieces, as painters do, builds the same
+pieces for the trees painters write. For a tree they never write, it may take a corner of a
+neighbouring piece in place of a midpoint and build pieces that fold over each other; the pieces
+above are still what the tree means.
+
+A node's **depth** is 0 for the root and one more than its parent's for every other node. A node
+deeper than 32 makes the document malformed. Real paint is far shallower: each level halves
+sides, and 32 levels make pieces billions of times smaller than their triangle.
+
+The document is malformed when:
+
+- a gap after the first is 0, or a painted triangle's index is not less than the triangle count;
+- a split node's special corner is 3, or a node is deeper than 32;
+- a value is more than 255;
+- the bit stream ends inside a tree, or goes on after the last tree, or the unused bits of its last
+  byte are not 0.
+
+Each node takes at least one group, so a tree stream of *L* bytes holds at most 2*L* nodes: a
+reader can check what it allocates against that before reading the trees
+([3.3](#33-malformed-payloads)).
+
+*Informative.* The trees are the ones filament slicers write in 3MF files for each painted
+triangle, as a string of hex digits, one digit per group, whose last digit holds the first group.
+A program converts between the two without losing anything.
+
 A writer:
 
 - MUST name leaves only, and MUST NOT write two entries with the same leaf and kind;
 - SHOULD write the entries in increasing order of leaf, then kind, and the chunk after the
   application chunks and before the `MESH` chunks;
-- SHOULD write no entry for a support leaf ([`SUPP`](#supp-supports)), whose mesh is empty.
+- SHOULD write no entry for a support leaf ([`SUPP`](#supp-supports)), whose mesh is empty;
+- SHOULD NOT write a kind 3 entry and a kind 1 or 2 entry for the same leaf;
+- SHOULD list in a document of version 2 only triangles that have a value other than `0`
+  somewhere.
 
 ### 10.2 Reading it
 
@@ -917,7 +1005,9 @@ A reader that reads `SURF`:
 - MUST NOT refuse the file for what a document holds. It SHOULD treat each of these entries as
   absent: one of a reserved kind; one whose document version is newer than the ones it supports; one
   whose document is malformed; one whose triangle count or fingerprint does not match the leaf's mesh;
-  and one whose runs do not cover exactly that many triangles.
+  one whose runs do not cover exactly that many triangles; and one of kind 3 with a value above `2`.
+- SHOULD, when it uses kind 3 and finds a kind 3 entry and a kind 1 or 2 entry for the same leaf,
+  use the kind 3 entry.
 
 A program that changes a leaf's mesh and writes the file back SHOULD repaint it, or drop its paint.
 Leaving it is harmless, since the fingerprint no longer matches, but it takes room for nothing.

@@ -674,7 +674,7 @@ fn role_conflict(
 }
 
 /// The model of a volume entry that contradicts the supports, hollows or
-/// roles, which section 13 forbids: a support leaf, a leaf with the role of
+/// roles, which section 14 forbids: a support leaf, a leaf with the role of
 /// supports or of a raft, or a hollowed model with a negative volume or an
 /// uncut model. Reserved kinds mean nothing, so they contradict nothing.
 fn volume_conflict(

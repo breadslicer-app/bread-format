@@ -2,6 +2,14 @@
 
 Newest first.
 
+## 2026-11-29, paint that splits triangles
+
+- `conformance_valid` is 26: `valid/surface-tree` holds surface paint of document version 2, whose
+  trees split triangles into pieces, and the new kind 3, supports both ways; `valid/surface-tree-ignored`
+  holds nine paint entries a reader treats as absent (#182).
+- The JSON of every valid file now says, for each surface paint entry, what a reader finds in it
+  (`paint`): `null` when it treats the entry as absent, or the painted triangles and their pieces.
+
 ## 2026-11-29, the volume chunk
 
 - `chunk_versions` gains `VOLM`, version 1: meshes that act on a model without printing, such as

@@ -9,12 +9,14 @@
 //! Only the envelope is checked: each entry names a leaf, and no two entries
 //! share a leaf and a kind. Documents are carried without being read, since a
 //! document never makes a file unreadable; the program that uses the paint
-//! checks it against the leaf's mesh.
+//! checks it against the leaf's mesh, with [`SurfaceEntry::paint`] or the
+//! codecs of [`crate::paint`].
 //!
 //! ```text
 //! entries   u32 count, then per entry:
 //!           u32 the leaf's node index in the scene chunk
-//!           u8  the kind: 0 detail, 1 supports must touch, 2 must not touch
+//!           u8  the kind: 0 detail, 1 supports must touch, 2 must not touch,
+//!               3 supports both ways
 //!           u32 document version
 //!           u32 length, document
 //! ```
@@ -38,7 +40,8 @@ pub struct SurfaceEntry {
     /// The painted leaf, as an index into the scene's nodes.
     pub leaf: usize,
     /// What the paint means: 0 detail, 1 supports must touch, 2 supports
-    /// must not touch. Other values are reserved, and carried as they are.
+    /// must not touch, 3 supports both ways (see [`crate::paint`]). Other
+    /// values are reserved, and carried as they are.
     pub kind: u8,
     /// The version of the document.
     pub version: u32,

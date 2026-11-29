@@ -250,7 +250,7 @@ fn a_damaged_payload_is_malformed() {
     }
 }
 
-/// `entries` laid out as section 13.1 says, without checking them.
+/// `entries` laid out as section 14.1 says, without checking them.
 pub(crate) fn by_hand(entries: &[VolumeEntry]) -> Vec<u8> {
     let mut out = u32s(&[entries.len() as u32]);
     for entry in entries {

@@ -222,7 +222,7 @@ def _check_entries(scene: Scene, mesh_count: int, supports: list[Entry], hollows
 
 
 def _check_volumes(scene, mesh_count, volumes, supports, hollows, roles) -> None:
-    """The rules of SPEC 13.2."""
+    """The rules of SPEC 14.2."""
     for v in volumes:
         if not _is_leaf(scene, v.model) or v.mesh >= mesh_count:
             raise BreadError("malformed", "VOLM")
@@ -233,7 +233,7 @@ def _check_volumes(scene, mesh_count, volumes, supports, hollows, roles) -> None
     uncut: dict[int, int] = {}
     for v in volumes:
         if not v.is_known:
-            continue  # a reserved kind means nothing (SPEC 13.2)
+            continue  # a reserved kind means nothing (SPEC 14.2)
         if v.model in not_models or (v.is_volume and v.mesh in shown):
             raise BreadError("malformed", "VOLM")
         if v.kind in (4, 5) and v.model in hollowed:

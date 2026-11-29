@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-//! The volume chunk (`SPEC.md`, section 13): meshes that belong to a model
+//! The volume chunk (`SPEC.md`, section 14): meshes that belong to a model
 //! and act on it without being printed. Support enforcers and blockers,
 //! modifiers, and negative volumes, which the model's leaf shows already cut,
 //! with the model as it was before the cut beside them.
@@ -175,7 +175,7 @@ const VOLUME_SHOWN: &str = "a leaf shows the mesh of a volume, which never print
 const UNCUT_MOVED: &str = "the uncut model of a volume entry has a transform";
 const UNCUT_COUNT: &str = "a model's negative volumes and its uncut model do not go together";
 
-/// A rule of section 13 that some entries break.
+/// A rule of section 14 that some entries break.
 enum Broken {
     NotALeaf,
     NoSuchMesh,
@@ -289,7 +289,7 @@ fn read(input: &mut In<'_>) -> Option<Vec<VolumeEntry>> {
     Some(entries)
 }
 
-/// The rules of section 13 that need only the scene: every model is a leaf
+/// The rules of section 14 that need only the scene: every model is a leaf
 /// and every mesh exists; no leaf shows a volume; an uncut model has no
 /// transform; and a model has one uncut model exactly when it has negative
 /// volumes.

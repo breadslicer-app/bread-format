@@ -26,11 +26,12 @@ use std::path::{Path, PathBuf};
 use bread_format::{
     BreadFile, BreadReader, BreadWriter, ChunkTag, Connectivity, DecodeMeshError, DecodeSceneError,
     HollowEntry, MESH_TAG, METADATA_TAG, Mesh, MeshCoding, Meta, MetadataEntry, Node, NodeKind,
-    PROGRAM_TAG, ProgramEntry, ROLE_RAFT, ROLE_SUPPORTS, ROLE_TAG, ReadBreadError, ReadFileError,
-    RoleEntry, SCENE_TAG, SUPPORT_PREVIEW_TAG, Scene, SupportEntry, SupportPreview, SurfaceEntry,
+    PROGRAM_TAG, PaintDocument, PaintNode, PaintRun, PaintRuns, PaintTrees, PaintedTriangle,
+    ProgramEntry, ROLE_RAFT, ROLE_SUPPORTS, ROLE_TAG, ReadBreadError, ReadFileError, RoleEntry,
+    SCENE_TAG, SUPPORT_PREVIEW_TAG, Scene, SupportEntry, SupportPreview, SurfaceEntry,
     THUMBNAIL_TAG, Transform, VOLUME_MODIFIER, VOLUME_NEGATIVE, VOLUME_SUPPORT_BLOCKER,
     VOLUME_SUPPORT_ENFORCER, VOLUME_TAG, VOLUME_UNCUT, VertexCoding, VolumeEntry, encode_mesh,
-    encode_mesh_v2_with, read_file, write_file,
+    encode_mesh_v2_with, encode_paint, read_file, write_file,
 };
 use sha2::{Digest, Sha256, Sha384};
 
@@ -145,6 +146,30 @@ const CASES: &[Case] = &[
                       supports kept off two triangles at half strength. Each mask names the cube \
                       by its fingerprint.",
         file: surface_paint,
+        skipped: &[],
+        meshes: Writing::Auto,
+    },
+    Case {
+        name: "surface-tree",
+        description: "Two copies of a shared cube with paint that splits triangles (document \
+                      version 2). On the left copy, supports both ways (kind 3): triangle 0 \
+                      must touch all over, and triangles 4, 5 and 11 are split on one, two and \
+                      three sides, with a split inside a split; and detail (kind 0) at the \
+                      strengths 255, 3, 17, 18 and 128, which take one to ten groups. On the \
+                      right copy, supports both ways as version 1 runs.",
+        file: surface_tree,
+        skipped: &[],
+        meshes: Writing::Auto,
+    },
+    Case {
+        name: "surface-tree-ignored",
+        description: "Two copies of a shared cube with nine paint entries a reader treats as \
+                      absent. On the left copy: kind 3 with a value of 3, a split from \
+                      special corner 3, a node 33 deep, and a tree stream whose unused bits are \
+                      not 0. On the right copy: a gap of 0 after the first painted triangle, a \
+                      painted triangle past the mesh, paint made on another mesh, a document \
+                      version 9, and the reserved kind 4.",
+        file: surface_tree_ignored,
         skipped: &[],
         meshes: Writing::Auto,
     },
@@ -426,6 +451,150 @@ fn surface_paint() -> BreadFile {
             version: 1,
             document: mask(mesh, &[(4, 0), (2, 128), (6, 0)]),
         },
+    ];
+    BreadFile { surface, ..file }
+}
+
+fn leaf_paint(value: u8) -> PaintNode {
+    PaintNode::Leaf(value)
+}
+
+fn split_paint(special: u8, children: Vec<PaintNode>) -> PaintNode {
+    PaintNode::Split { special, children }
+}
+
+/// A version 2 paint entry on `leaf`, made on `mesh`.
+fn tree_entry(leaf: usize, kind: u8, mesh: &Mesh, trees: Vec<(u32, PaintNode)>) -> SurfaceEntry {
+    let document = PaintDocument::Trees(PaintTrees {
+        triangle_count: mesh.triangles.len() as u32,
+        fingerprint: fingerprint(mesh),
+        triangles: trees
+            .into_iter()
+            .map(|(triangle, tree)| PaintedTriangle { triangle, tree })
+            .collect(),
+    });
+    SurfaceEntry {
+        leaf,
+        kind,
+        version: 2,
+        document: encode_paint(&document).unwrap(),
+    }
+}
+
+/// A version 2 paint document by hand, for documents the crate does not
+/// write: the gaps, then the trees as a list of 4-bit groups.
+fn raw_tree_entry(leaf: usize, kind: u8, mesh: &Mesh, gaps: &[u32], groups: &[u8]) -> SurfaceEntry {
+    let mut document = (mesh.triangles.len() as u32).to_le_bytes().to_vec();
+    document.extend(fingerprint(mesh));
+    document.extend((gaps.len() as u32).to_le_bytes());
+    for gap in gaps {
+        document.extend(gap.to_le_bytes());
+    }
+    let mut stream = Vec::new();
+    for (i, &group) in groups.iter().enumerate() {
+        if i % 2 == 0 {
+            stream.push(group);
+        } else {
+            *stream.last_mut().unwrap() |= group << 4;
+        }
+    }
+    document.extend((stream.len() as u32).to_le_bytes());
+    document.extend(stream);
+    SurfaceEntry {
+        leaf,
+        kind,
+        version: 2,
+        document,
+    }
+}
+
+fn surface_tree() -> BreadFile {
+    let file = shared_mesh();
+    let mesh = &file.scene.meshes[0];
+    let both_ways = vec![
+        (0, leaf_paint(1)),
+        (4, split_paint(2, vec![leaf_paint(2), leaf_paint(0)])),
+        (
+            5,
+            split_paint(
+                1,
+                vec![
+                    leaf_paint(1),
+                    split_paint(
+                        0,
+                        vec![leaf_paint(2), leaf_paint(1), leaf_paint(0), leaf_paint(2)],
+                    ),
+                    leaf_paint(0),
+                ],
+            ),
+        ),
+        (
+            11,
+            split_paint(
+                0,
+                vec![
+                    leaf_paint(0),
+                    leaf_paint(1),
+                    leaf_paint(2),
+                    split_paint(2, vec![leaf_paint(1), leaf_paint(2)]),
+                ],
+            ),
+        ),
+    ];
+    let detail = vec![
+        (1, leaf_paint(255)),
+        (
+            2,
+            split_paint(
+                0,
+                vec![
+                    leaf_paint(3),
+                    leaf_paint(17),
+                    leaf_paint(18),
+                    leaf_paint(128),
+                ],
+            ),
+        ),
+    ];
+    let runs = PaintDocument::Runs(PaintRuns {
+        triangle_count: 12,
+        fingerprint: fingerprint(mesh),
+        runs: [(2, 1), (3, 0), (1, 2), (6, 0)]
+            .map(|(length, value)| PaintRun { length, value })
+            .to_vec(),
+    });
+    let surface = vec![
+        tree_entry(0, 0, mesh, detail),
+        tree_entry(0, 3, mesh, both_ways),
+        SurfaceEntry {
+            leaf: 1,
+            kind: 3,
+            version: 1,
+            document: encode_paint(&runs).unwrap(),
+        },
+    ];
+    BreadFile { surface, ..file }
+}
+
+fn surface_tree_ignored() -> BreadFile {
+    let file = shared_mesh();
+    let mesh = &file.scene.meshes[0];
+    // A chain of 33 splits of one side: each split's first stored child, its
+    // last, splits again, and leaves close every level.
+    let mut deep = vec![1; 33];
+    deep.extend([4; 34]);
+    let mut unknown_version = tree_entry(1, 3, mesh, vec![(0, leaf_paint(1))]);
+    unknown_version.version = 9;
+    let surface = vec![
+        raw_tree_entry(0, 0, mesh, &[3], &[1 | (3 << 2), 4, 4]),
+        raw_tree_entry(0, 1, mesh, &[0], &deep),
+        raw_tree_entry(0, 2, mesh, &[0], &[4, 4]),
+        raw_tree_entry(0, 3, mesh, &[7], &[12, 0]),
+        raw_tree_entry(1, 0, mesh, &[2, 0], &[4, 4]),
+        raw_tree_entry(1, 1, mesh, &[12], &[4]),
+        tree_entry(1, 2, &triangle_mesh([0, 1, 2]), vec![(0, leaf_paint(1))]),
+        unknown_version,
+        tree_entry(1, 4, mesh, vec![(0, leaf_paint(1))]),
     ];
     BreadFile { surface, ..file }
 }
@@ -994,6 +1163,48 @@ fn document(
     Json::Object(fields)
 }
 
+/// What a reader finds in a paint document it keeps: the triangles with a
+/// value other than 0 somewhere, each with its pieces, depth first and
+/// children first to last, their corners as weights over the triangle's.
+fn painted(paint: &PaintDocument) -> Json {
+    let whole = PaintNode::Leaf;
+    let triangles: Vec<(u32, PaintNode)> = match paint {
+        PaintDocument::Runs(runs) => runs
+            .values()
+            .enumerate()
+            .filter(|&(_, value)| value != 0)
+            .map(|(triangle, value)| (triangle as u32, whole(value)))
+            .collect(),
+        PaintDocument::Trees(trees) => trees
+            .triangles
+            .iter()
+            .filter(|painted| painted.tree.max_value() != 0)
+            .map(|painted| (painted.triangle, painted.tree.clone()))
+            .collect(),
+    };
+    Json::List(
+        triangles
+            .iter()
+            .map(|(triangle, tree)| {
+                let pieces = tree.pieces();
+                let pieces = pieces.iter().map(|piece| {
+                    let corners = piece.corners.iter().map(|weights| {
+                        Json::List(weights.iter().copied().map(Json::float).collect())
+                    });
+                    Json::Object(vec![
+                        ("corners", Json::List(corners.collect())),
+                        ("value", Json::int(u32::from(piece.value))),
+                    ])
+                });
+                Json::Object(vec![
+                    ("triangle", Json::int(*triangle)),
+                    ("pieces", Json::List(pieces.collect())),
+                ])
+            })
+            .collect(),
+    )
+}
+
 /// A payload carried without being read: `null`, or its size and SHA-256.
 fn payload(payload: Option<&[u8]>) -> Json {
     Json::or_null(payload, |payload| {
@@ -1075,12 +1286,17 @@ fn describe(description: &str, file: &BreadFile) -> String {
         document(fields, &entry.generator, entry.version, &entry.document)
     });
     let surface = file.surface.iter().map(|entry| {
+        let mesh = scene.leaf_mesh(entry.leaf).unwrap();
         Json::Object(vec![
             ("leaf", Json::index(entry.leaf)),
             ("kind", Json::int(u32::from(entry.kind))),
             ("version", Json::int(entry.version)),
             ("document_size", Json::index(entry.document.len())),
             ("document_sha256", sha256(entry.document.iter().copied())),
+            (
+                "paint",
+                Json::or_null(entry.paint(mesh), |paint| painted(&paint)),
+            ),
         ])
     });
     let program_data = file.program_data.iter().map(|entry| {
