@@ -26,9 +26,10 @@ use std::path::{Path, PathBuf};
 use bread_format::{
     BreadFile, BreadReader, BreadWriter, ChunkTag, Connectivity, DecodeMeshError, DecodeSceneError,
     HollowEntry, MESH_TAG, METADATA_TAG, Mesh, MeshCoding, Meta, MetadataEntry, Node, NodeKind,
-    PROGRAM_TAG, ProgramEntry, ROLE_RAFT, ROLE_SUPPORTS, ROLE_TAG, ReadBreadError, ReadFileError, RoleEntry, SCENE_TAG,
-    SUPPORT_PREVIEW_TAG, Scene, SupportEntry, SupportPreview, SurfaceEntry, THUMBNAIL_TAG,
-    Transform, VertexCoding, encode_mesh, encode_mesh_v2_with, read_file, write_file,
+    PROGRAM_TAG, ProgramEntry, ROLE_RAFT, ROLE_SUPPORTS, ROLE_TAG, ReadBreadError, ReadFileError,
+    RoleEntry, SCENE_TAG, SUPPORT_PREVIEW_TAG, Scene, SupportEntry, SupportPreview, SurfaceEntry,
+    THUMBNAIL_TAG, Transform, VertexCoding, encode_mesh, encode_mesh_v2_with, read_file,
+    write_file,
 };
 use sha2::{Digest, Sha256, Sha384};
 

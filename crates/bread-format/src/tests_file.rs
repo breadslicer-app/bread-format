@@ -828,7 +828,8 @@ fn a_reader_that_skips_the_program_data_sees_the_same_file() {
 #[test]
 fn program_data_a_writer_must_not_write_is_refused() {
     let mut file = file();
-    file.program_data.push(program("nudl", Some(9), "a node that is not there"));
+    file.program_data
+        .push(program("nudl", Some(9), "a node that is not there"));
     assert!(matches!(
         write_file(&file, Vec::new()),
         Err(WriteFileError::ProgramData(
@@ -856,7 +857,9 @@ fn program_data_that_names_no_node_is_refused() {
     });
     assert!(matches!(
         read_file(payload.as_slice()),
-        Err(ReadFileError::ProgramData(DecodeProgramDataError::NoSuchNode))
+        Err(ReadFileError::ProgramData(
+            DecodeProgramDataError::NoSuchNode
+        ))
     ));
 }
 

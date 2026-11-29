@@ -109,10 +109,21 @@ fn program_names_follow_the_rules() {
     let long = "a".repeat(64);
     for good in ["a", "nudl", "nudl.beta-2_x", long.as_str()] {
         let payload = encode_program_data(&[entry(good, None, b"")], &scene).unwrap();
-        assert_eq!(decode_program_data(&payload, &scene).unwrap()[0].program, good);
+        assert_eq!(
+            decode_program_data(&payload, &scene).unwrap()[0].program,
+            good
+        );
     }
     let too_long = "a".repeat(65);
-    for bad in ["", "Nudl", "1nudl", ".nudl", "nu dl", "nüdl", too_long.as_str()] {
+    for bad in [
+        "",
+        "Nudl",
+        "1nudl",
+        ".nudl",
+        "nu dl",
+        "nüdl",
+        too_long.as_str(),
+    ] {
         assert_eq!(
             encode_program_data(&[entry(bad, None, b"")], &scene),
             Err(EncodeProgramDataError::BadName {
