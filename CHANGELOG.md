@@ -1,12 +1,42 @@
 # Changelog
 
 What changes in each release of the `bread-format` crate. The format itself is described in
-[SPEC.md](SPEC.md): version 1 since the tag `spec-v1`, version 2 since `spec-v2`. Files valid by
+[SPEC.md](SPEC.md): version 1 since the tag `spec-v1`, version 2 since `spec-v2`, version 3
+since `spec-v3`. Files valid by
 version 1 open in every later release. Before the freeze, a release could read files of an older release differently,
 and each release said how.
 
-## Unreleased
+## 0.6.0 (2026-11-29)
 
+Version 3 of the format adds chunks and a paint document to version 2, so that several programs,
+such as a resin slicer, a filament slicer and a measuring tool, can share one file. Files valid by
+version 2 open and are written as in 0.5.0.
+
+- **Program data** (`PROG`, `SPEC.md` section 13): each program's own settings and documents, about
+  the whole file or one node. `BreadFile::program_data` lists `ProgramEntry` values: the program's
+  name, such as `nudl`, the node (`None` for the whole file), the document's version, and the
+  document, carried without being read. The reader refuses an entry about a node the scene does not
+  have, two entries of one program about the same subject, and a program name that breaks the
+  rules. New conformance files: `valid/program-data` and three in `invalid/` named `program-*`.
+- **Chunks this build does not know** are now kept: `BreadFile::other_chunks` holds them, official
+  or private, as they were read, and `write_file` writes them back last, so a program that edits a
+  file does not drop another program's data. A program that changes the scene should clear them,
+  since they may name nodes or meshes by an old index. `write_file` refuses one whose tag this build
+  writes itself, or that is not a tag.
+- **Surface paint that splits triangles** (`SPEC.md` section 10): document version 2 holds, for
+  each painted triangle, a tree that splits it into pieces, each with its own value, the layout the
+  support brushes of filament slicers use. Kind 3, `PAINT_SUPPORTS_BOTH_WAYS`, holds in one mask
+  where supports must touch and where they must not. `decode_paint` and `encode_paint` read and
+  write documents of versions 1 and 2 (`PaintDocument`, `PaintRuns`, `PaintTrees`, `PaintNode`),
+  `PaintNode::from_3mf` and `to_3mf` convert a tree to and from the hex digits of a 3MF file,
+  `PaintNode::pieces` gives the pieces' corners, and `SurfaceEntry::paint(mesh)` gives the document
+  a reader keeps for a mesh, or `None` when it treats the entry as absent. `mesh_fingerprint`
+  computes a mesh's SHA-384 fingerprint. New conformance files: `valid/surface-tree` and
+  `valid/surface-tree-ignored`; the JSON of every valid file now says, for each surface paint
+  entry, what a reader finds in it (`paint`).
+- **A new dependency**, `sha2`, for the fingerprint, behind the feature `fingerprint`, on by
+  default. Without it, `mesh_fingerprint` and `SurfaceEntry::paint` are left out; reading and
+  writing documents still work.
 - **Volumes** (`VOLM`, `SPEC.md` section 14): meshes that belong to a model and act on it without
   printing. `BreadFile::volumes` lists `VolumeEntry` values: the model's leaf, a kind
   (`VOLUME_SUPPORT_ENFORCER`, `VOLUME_SUPPORT_BLOCKER`, `VOLUME_MODIFIER`, `VOLUME_NEGATIVE`, and
@@ -20,8 +50,10 @@ and each release said how.
   `volume-*`.
 - `SPEC.md`, `HOLW`: the original is placed like the model's leaf. A clarification: nothing
   changes in the layout.
-- `BreadFile` has a new field, `volumes`: code that builds one field by field adds it as
-  `Vec::new()`, or ends with `..BreadFile::default()`.
+- `SPEC.md`, `PROJ` and private chunks: a program keeps settings of its own in the program data
+  chunk rather than in a private chunk. A recommendation: nothing changes in the layout.
+- `BreadFile` has three new fields, `program_data`, `volumes` and `other_chunks`: code that builds
+  one field by field adds them as `Vec::new()`, or ends with `..BreadFile::default()`.
 
 ## 0.5.0 (2026-11-21)
 

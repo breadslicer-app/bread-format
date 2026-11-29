@@ -1,7 +1,8 @@
 # The `.bread` file format
 
-**Status:** version 2, frozen (tag `spec-v2`). It adds the role and metadata chunks to version 1
-(tag `spec-v1`) and changes nothing version 1 describes. From here on, what this document describes
+**Status:** version 3, frozen (tag `spec-v3`). It adds the program data and volume chunks, and a
+second version of the surface paint document, to version 2 (tag `spec-v2`), and changes nothing
+version 2 describes; version 1 is the tag `spec-v1`. From here on, what this document describes
 changes only through new versions ([3.6](#36-stability)).
 
 ## 1. Introduction
@@ -124,9 +125,14 @@ plate is up to the program that prints it.
 
 ### 3.6 Stability
 
-This is version 2 of this document. Version 1, frozen at the tag `spec-v1`, describes the container
-and the chunks up to `SURF`; version 2 adds the role chunk ([11](#11-roles-role)) and the metadata
-chunk ([12](#12-metadata-meta)), and changes nothing else. Every layout described here is fixed: the
+This is version 3 of this document. Version 1, frozen at the tag `spec-v1`, describes the container
+and the chunks up to `SURF`. Version 2, frozen at `spec-v2`, adds the role chunk
+([11](#11-roles-role)) and the metadata chunk ([12](#12-metadata-meta)). Version 3 adds the program
+data chunk ([13](#13-program-data-prog)), the volume chunk ([14](#14-volumes-volm)), and version 2 of
+the surface paint document with its kind 3 ([10.1](#101-layout)). It also says where a hollowed
+model's original is placed ([7.3](#holw-hollowed-models)), which version 2 left unsaid, and asks
+programs to keep their own settings in the program data chunk rather than in a private chunk
+([7.2](#72-private-chunks)). It changes nothing else. Every layout described here is fixed: the
 container's, and each chunk version's in the [chunk registry](#71-official-chunks). A change to one
 is made as a new version of it ([Versions](#34-versions)), or as a new chunk, never by editing the
 version described here. A new version of this document may add chunks and versions, and may say more
@@ -139,10 +145,11 @@ requirement: a reader that reads it MUST read versions 1 and 2 ([6.6](#66-versio
 exception is version 1 of `SUPP` and `HOLW`, written only while this document was a draft, which a
 reader MAY skip ([7.3](#73-application-chunks)).
 
-The conformance files in `conformance/` belong to this version: a reader of version 2 reads each
-valid file as its description says, and refuses each invalid one for its reason. A reader of
-version 1 skips the chunks version 2 adds, so the invalid files that are invalid only because of
-one of them are not invalid to it.
+The conformance files in `conformance/` belong to this version: a reader of version 3 reads each
+valid file as its description says, and refuses each invalid one for its reason. A reader of an
+earlier version skips the chunks a later version adds, and treats as absent the paint a later
+version adds, so the invalid files that are invalid only because of one of them are not invalid to
+it.
 
 ## 4. Container
 

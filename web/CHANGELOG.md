@@ -2,6 +2,14 @@
 
 Newest first.
 
+## 2026-11-29, release 0.6.0 and the specification's version 3
+
+- `[project]`: the reference implementation is 0.6.0 (tag `v0.6.0`), with 0.5.0 among the earlier
+  versions. The crate on crates.io stays at its published version until 0.6.0 is published there.
+  The specification is version 3, frozen at the tag `spec-v3`.
+- `rules.md`, rule 5: the page quotes the specification as of `spec-v3`.
+- `notes/faq.md` and `notes/implementers.md`: the specification is version 3.
+
 ## 2026-11-29, paint that splits triangles
 
 - `conformance_valid` is 26: `valid/surface-tree` holds surface paint of document version 2, whose

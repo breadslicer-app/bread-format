@@ -24,10 +24,10 @@ These rules come before everything else in `web/`. Each one says why.
    never to a branch of work in progress. The viewer is still not a link but a copy: the page
    serves `viewer/dist`, built from `viewer/` on main, at `/viewer/` (`notes/viewer.md`), with the
    `NOTICE` and `LICENSE` that come in that folder.
-5. **The specification as frozen, and nothing newer.** Version 2 is frozen (tag `spec-v2`), so the
+5. **The specification as frozen, and nothing newer.** Version 3 is frozen (tag `spec-v3`), so the
    page may quote `SPEC.md` and show its layouts, such as tables of field offsets, and may offer the
-   conformance files as downloads, hosted on the page or linked from the tag `spec-v2`.
-   Only the text as of the tag `spec-v2`: a change made after it is shown once a new version of
+   conformance files as downloads, hosted on the page or linked from the tag `spec-v3`.
+   Only the text as of the tag `spec-v3`: a change made after it is shown once a new version of
    the specification is tagged. Wherever the page quotes it, it says which version it is.
 6. **No release that has not happened.** The crate is on crates.io and the JavaScript package on
    npm (`[project]` in `facts.toml` has their versions and links); the Python reader is not on
