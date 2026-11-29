@@ -22,6 +22,8 @@
 //! [`role`] which leaves are supports or a raft rather than models.
 //! [`metadata`] says who made a file and how it may be used, and gives its
 //! parts lasting ids, and [`program`] keeps each program's own documents.
+//! [`volume`] keeps the volumes that act on a model without printing: support
+//! enforcers and blockers, modifiers and negative volumes.
 //! [`stl`] reads STL files into meshes, to be written as `.bread`.
 
 pub mod app;
@@ -39,6 +41,7 @@ pub mod role;
 pub mod scene;
 pub mod stl;
 pub mod surface;
+pub mod volume;
 
 #[cfg(test)]
 mod tests_app;
@@ -64,6 +67,8 @@ mod tests_scene;
 mod tests_stl;
 #[cfg(test)]
 mod tests_surface;
+#[cfg(test)]
+mod tests_volume;
 
 pub use app::{
     DecodeDocumentsError, EncodeDocumentsError, HOLLOWS_TAG, HOLLOWS_VERSION, HollowEntry,
@@ -106,4 +111,9 @@ pub use stl::{ReadStlError, read_stl};
 pub use surface::{
     DecodeSurfaceError, EncodeSurfaceError, SURFACE_TAG, SURFACE_VERSION, SurfaceEntry,
     decode_surface, encode_surface,
+};
+pub use volume::{
+    DecodeVolumesError, EncodeVolumesError, VOLUME_MODIFIER, VOLUME_NEGATIVE,
+    VOLUME_SUPPORT_BLOCKER, VOLUME_SUPPORT_ENFORCER, VOLUME_TAG, VOLUME_UNCUT, VOLUME_VERSION,
+    VolumeEntry, decode_volumes, encode_volumes,
 };

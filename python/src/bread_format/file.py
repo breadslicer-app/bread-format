@@ -14,7 +14,17 @@ from .mesh import Mesh, read_mesh
 from .metadata import MetaEntry, read_metadata
 from .program import ProgramEntry, read_program_data
 from .scene import Scene, read_scene
-from .slicer import Entry, Paint, Role, read_entries, read_paint, read_previews, read_roles
+from .slicer import (
+    Entry,
+    Paint,
+    Role,
+    Volume,
+    read_entries,
+    read_paint,
+    read_previews,
+    read_roles,
+    read_volumes,
+)
 
 #: The chunk versions this reader reads, by tag (SPEC 7.1).
 VERSIONS = {
@@ -29,6 +39,7 @@ VERSIONS = {
     b"ROLE": (1,),
     b"META": (1,),
     b"PROG": (1,),
+    b"VOLM": (1,),
 }
 
 #: How many chunks of each tag a file holds: (at least, at most).
@@ -44,8 +55,9 @@ class BreadFile:
     and ``hollows`` are the SUPP and HOLW entries, ``support_previews`` maps
     each support leaf with a preview to its mesh, ``surface`` holds the SURF
     entries, ``roles`` the ROLE entries: the leaves that are not models,
-    ``metadata`` the META entries a reader keeps, and ``program_data`` the
-    PROG entries: each program's own documents."""
+    ``metadata`` the META entries a reader keeps, ``program_data`` the PROG
+    entries: each program's own documents, and ``volumes`` the VOLM entries:
+    meshes that act on a model without printing."""
 
     scene: Scene
     meshes: list[Mesh]
@@ -58,6 +70,7 @@ class BreadFile:
     roles: list[Role]
     metadata: list[MetaEntry]
     program_data: list[ProgramEntry]
+    volumes: list[Volume]
 
     def placements(self):
         """Every mesh shown, with its world transform (SPEC 5.4)."""
@@ -150,8 +163,14 @@ def read_file(data: bytes) -> BreadFile:
     if c := one(b"PROG"):
         program_data = _guard("PROG", read_program_data, payload(c), len(scene.nodes))
 
+    volumes: list[Volume] = []
+    if c := one(b"VOLM"):
+        volumes = _guard("VOLM", read_volumes, payload(c))
+        _check_volumes(scene, len(meshes), volumes, supports, hollows, roles)
+
     return BreadFile(
-        scene, meshes, settings, thumbnail, supports, hollows, previews, surface, roles, metadata, program_data
+        scene, meshes, settings, thumbnail, supports, hollows, previews, surface, roles, metadata, program_data,
+        volumes,
     )
 
 
@@ -200,3 +219,30 @@ def _check_entries(scene: Scene, mesh_count: int, supports: list[Entry], hollows
         if entry.part in support_leaves or entry.part in models:
             raise BreadError("malformed", "SUPP")
         support_leaves.add(entry.part)
+
+
+def _check_volumes(scene, mesh_count, volumes, supports, hollows, roles) -> None:
+    """The rules of SPEC 13.2."""
+    for v in volumes:
+        if not _is_leaf(scene, v.model) or v.mesh >= mesh_count:
+            raise BreadError("malformed", "VOLM")
+    shown = {scene.mesh_of(i) for i, node in enumerate(scene.nodes) if node.is_leaf}
+    not_models = {e.part for e in supports} | {r.leaf for r in roles if r.is_known}
+    hollowed = {e.model for e in hollows}
+    cut: set[int] = set()
+    uncut: dict[int, int] = {}
+    for v in volumes:
+        if not v.is_known:
+            continue  # a reserved kind means nothing (SPEC 13.2)
+        if v.model in not_models or (v.is_volume and v.mesh in shown):
+            raise BreadError("malformed", "VOLM")
+        if v.kind in (4, 5) and v.model in hollowed:
+            raise BreadError("malformed", "VOLM")
+        if v.kind == 4:
+            cut.add(v.model)
+        if v.kind == 5:
+            if v.transform is not None:
+                raise BreadError("malformed", "VOLM")
+            uncut[v.model] = uncut.get(v.model, 0) + 1
+    if set(uncut) != cut or any(n != 1 for n in uncut.values()):
+        raise BreadError("malformed", "VOLM")

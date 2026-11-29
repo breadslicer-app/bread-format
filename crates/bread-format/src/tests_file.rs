@@ -30,6 +30,11 @@ use crate::surface::{SURFACE_TAG, SURFACE_VERSION, SurfaceEntry};
 use crate::tests_preview::preview;
 use crate::tests_scene::scene;
 use crate::tests_surface::paint;
+use crate::tests_volume::{by_hand, volume, volume_scene};
+use crate::volume::{
+    DecodeVolumesError, VOLUME_MODIFIER, VOLUME_NEGATIVE, VOLUME_SUPPORT_BLOCKER,
+    VOLUME_SUPPORT_ENFORCER, VOLUME_TAG, VOLUME_UNCUT, VOLUME_VERSION, VolumeEntry,
+};
 
 fn supports(model: usize, support: usize, text: &str) -> SupportEntry {
     SupportEntry {
@@ -57,11 +62,12 @@ const THUMBNAIL: &[u8] = b"\x89PNG\r\n\x1a\nthe rest of a picture";
 
 /// The test scene with a thumbnail and settings, and a hollowed model with
 /// supports shown by the leaf with an empty mesh, their preview, paint, and
-/// roles: the support leaf named as supports, as it may be, and a raft; and
-/// a title.
+/// roles: the support leaf named as supports, as it may be, and a raft; a
+/// title; and volumes: an enforcer and a modifier on the hollowed model, and
+/// a negative volume on the first leaf, with the model before the cut.
 fn file() -> BreadFile {
     BreadFile {
-        scene: scene(),
+        scene: volume_scene(),
         settings: Some(b"version = 1\nprinter = \"example\"\n".to_vec()),
         supports: vec![supports(1, 2, "tips, trunks and rafts")],
         hollows: vec![hollow(1, 0, "settings and drains")],
@@ -70,6 +76,7 @@ fn file() -> BreadFile {
         surface: vec![paint(0, 0), paint(1, 1), paint(1, 2)],
         roles: vec![role(2, ROLE_SUPPORTS), role(4, ROLE_RAFT)],
         metadata: vec![MetadataEntry::text(None, "title", "Two wolves")],
+        volumes: file_volumes(),
         program_data: vec![
             program("caliper", Some(1), "measured = true"),
             program("nudl", None, "[print]"),
@@ -94,6 +101,20 @@ fn chunk(tag: &[u8; 4], version: u16, payload: &[u8]) -> Chunk {
         version,
         payload: payload.to_vec(),
     }
+}
+
+fn file_volumes() -> Vec<VolumeEntry> {
+    vec![
+        volume(0, VOLUME_NEGATIVE, 4),
+        volume(0, VOLUME_UNCUT, 1),
+        volume(1, VOLUME_SUPPORT_ENFORCER, 3),
+        VolumeEntry {
+            generator: "nudl".into(),
+            version: 1,
+            document: b"infill = 40".to_vec(),
+            ..volume(1, VOLUME_MODIFIER, 4)
+        },
+    ]
 }
 
 fn role(leaf: usize, role: u8) -> RoleEntry {
@@ -162,6 +183,9 @@ fn chunks_come_in_order() {
             PROGRAM_TAG,
             SURFACE_TAG,
             ROLE_TAG,
+            VOLUME_TAG,
+            MESH_TAG,
+            MESH_TAG,
             MESH_TAG,
             MESH_TAG,
             MESH_TAG,
@@ -194,6 +218,7 @@ fn supported_versions_are_the_ones_written() {
         (SURFACE_TAG, SURFACE_VERSION),
         (ROLE_TAG, ROLE_VERSION),
         (METADATA_TAG, METADATA_VERSION),
+        (VOLUME_TAG, VOLUME_VERSION),
         (PROGRAM_TAG, PROGRAM_VERSION),
     ] {
         assert_eq!(supported_version(tag), Some(version), "{tag}");
@@ -393,7 +418,7 @@ fn a_damaged_chunk_is_reported() {
     assert!(matches!(
         read_file(without(&bytes, MESH_TAG).as_slice()),
         Err(ReadFileError::Scene(DecodeSceneError::MeshCount {
-            named: 3,
+            named: 5,
             found: 0
         }))
     ));
@@ -809,6 +834,93 @@ fn two_metadata_chunks_are_refused() {
             tag: METADATA_TAG,
             count: 2
         })
+    ));
+}
+
+#[test]
+fn a_reader_that_skips_the_volumes_sees_the_same_file() {
+    let file = file();
+    let back = read_file(without(&write(&file), VOLUME_TAG).as_slice()).unwrap();
+    assert_eq!(
+        back,
+        BreadFile {
+            volumes: Vec::new(),
+            ..file
+        }
+    );
+}
+
+/// Volume entries that each break a rule across chunks: of a support leaf,
+/// of a raft, and a negative volume of the hollowed model.
+fn conflicting_volumes() -> [(Vec<VolumeEntry>, usize); 3] {
+    [
+        (vec![volume(2, VOLUME_SUPPORT_BLOCKER, 3)], 2),
+        (vec![volume(4, VOLUME_SUPPORT_ENFORCER, 3)], 4),
+        (
+            vec![volume(1, VOLUME_NEGATIVE, 3), volume(1, VOLUME_UNCUT, 0)],
+            1,
+        ),
+    ]
+}
+
+#[test]
+fn volumes_belong_to_models_and_never_cut_a_hollow() {
+    for (volumes, leaf) in conflicting_volumes() {
+        let file = BreadFile { volumes, ..file() };
+        assert!(matches!(
+            write_file(&file, Vec::new()),
+            Err(WriteFileError::VolumeConflict { model }) if model == leaf
+        ));
+    }
+}
+
+#[test]
+fn a_reader_refuses_volumes_that_contradict_the_other_chunks() {
+    for (volumes, leaf) in conflicting_volumes() {
+        let payload = by_hand(&volumes);
+        let bytes = rewrite(&write(&file()), |tag, version, original| {
+            if tag == VOLUME_TAG {
+                vec![(tag, version, payload.clone())]
+            } else {
+                vec![(tag, version, original)]
+            }
+        });
+        assert!(matches!(
+            read_file(bytes.as_slice()),
+            Err(ReadFileError::VolumeConflict { model }) if model == leaf
+        ));
+    }
+}
+
+#[test]
+fn a_reserved_volume_kind_contradicts_nothing() {
+    // Kind 9 of the support leaf: a reserved kind means nothing.
+    let mut volumes = file_volumes();
+    volumes.push(volume(2, 9, 3));
+    let payload = by_hand(&volumes);
+    let bytes = rewrite(&write(&file()), |tag, version, original| {
+        if tag == VOLUME_TAG {
+            vec![(tag, version, payload.clone())]
+        } else {
+            vec![(tag, version, original)]
+        }
+    });
+    let back = read_file(bytes.as_slice()).unwrap();
+    assert_eq!(back.volumes, volumes);
+}
+
+#[test]
+fn a_damaged_volume_chunk_is_refused() {
+    let bytes = rewrite(&write(&file()), |tag, version, payload| {
+        if tag == VOLUME_TAG {
+            vec![(tag, version, payload[..payload.len() - 1].to_vec())]
+        } else {
+            vec![(tag, version, payload)]
+        }
+    });
+    assert!(matches!(
+        read_file(bytes.as_slice()),
+        Err(ReadFileError::Volumes(DecodeVolumesError::Malformed))
     ));
 }
 

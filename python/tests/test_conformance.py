@@ -34,10 +34,13 @@ def mesh_json(mesh: Mesh):
     }
 
 
+def transform_json(t):
+    return None if t is None else {"linear": [list(r) for r in t[:3]], "translation": list(t[3])}
+
+
 def node_json(node):
     out = {"kind": node.kind, "meta": meta(node.meta)}
-    t = node.transform
-    out["transform"] = None if t is None else {"linear": [list(r) for r in t[:3]], "translation": list(t[3])}
+    out["transform"] = transform_json(node.transform)
     if node.kind == "group":
         out["children"] = list(node.children)
     elif node.kind == "leaf":
@@ -97,6 +100,17 @@ def file_json(bread) -> dict:
                 "document_sha256": hashlib.sha256(p.document).hexdigest(),
             }
             for p in bread.program_data
+        ],
+        "volumes": [
+            {
+                "model": v.model,
+                "kind": v.kind,
+                "mesh": v.mesh,
+                "name": v.name,
+                "transform": transform_json(v.transform),
+                **document(v),
+            }
+            for v in bread.volumes
         ],
     }
 

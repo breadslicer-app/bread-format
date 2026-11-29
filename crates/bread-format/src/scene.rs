@@ -325,7 +325,7 @@ fn place(placed: &mut [bool], node: usize, listed: usize) -> Option<()> {
     (!std::mem::replace(slot, true)).then_some(())
 }
 
-fn write_transform(out: &mut Out, transform: Option<&Transform>) {
+pub(crate) fn write_transform(out: &mut Out, transform: Option<&Transform>) {
     match transform {
         None => out.u8(0),
         Some(transform) => {
@@ -342,7 +342,7 @@ fn write_transform(out: &mut Out, transform: Option<&Transform>) {
     }
 }
 
-fn read_transform(input: &mut In<'_>) -> Option<Option<Transform>> {
+pub(crate) fn read_transform(input: &mut In<'_>) -> Option<Option<Transform>> {
     match input.u8()? {
         0 => Some(None),
         1 => {

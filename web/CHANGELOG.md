@@ -2,6 +2,13 @@
 
 Newest first.
 
+## 2026-11-29, the volume chunk
+
+- `chunk_versions` gains `VOLM`, version 1: meshes that act on a model without printing, such as
+  support enforcers and blockers, modifiers and negative volumes (#183).
+- `conformance_valid` is 24 and `conformance_invalid` 34: `valid/volumes` and seven invalid
+  `volume-*` files.
+
 ## 2026-11-29, the program data chunk
 
 - `chunk_versions` gains `PROG`, version 1: each program's own settings and documents, about the

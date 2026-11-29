@@ -22,7 +22,7 @@ from .mesh import Mesh, read_mesh
 from .metadata import MetaEntry
 from .program import ProgramEntry
 from .scene import IDENTITY, Node, Scene, Transform, apply, compose
-from .slicer import Entry, Paint, Role, fingerprint_of
+from .slicer import Entry, Paint, Role, Volume, fingerprint_of
 
 __all__ = [
     "IDENTITY",
@@ -38,6 +38,7 @@ __all__ = [
     "Role",
     "Scene",
     "Transform",
+    "Volume",
     "apply",
     "compose",
     "fingerprint_of",

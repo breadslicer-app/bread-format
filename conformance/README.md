@@ -26,6 +26,7 @@ what it reads matches the JSON.
 | `roles` | the `ROLE` entries, in order: each has `leaf`, the node index, and `role`, `1` supports or `2` a raft |
 | `metadata` | the `META` entries a reader keeps, in order: each has `subject`, the node index or `null` for the whole file, `key`, and `value`: the text for a registered text key, the UUID as lowercase hex grouped 8-4-4-4-12 for `uuid`, and for a program's own key its `size` and `sha256` |
 | `program_data` | the `PROG` entries, in order: each has `program`, the program's name, `subject`, the node index or `null` for the whole file, the document `version`, and the document's `document_size` and `document_sha256` |
+| `volumes` | the `VOLM` entries, in order: each has `model`, the model leaf's node index, `kind`, `mesh`, the mesh index, `name`, a string or `null`, and `transform`, as for the nodes; then the `generator` name, its document `version`, and the document's `document_size` and `document_sha256` |
 
 Each mesh:
 
