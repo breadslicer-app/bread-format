@@ -296,6 +296,9 @@ impl PaintNode {
     /// 2 sides split  (P0, M01, M20), (M01, P1, M20), (P1, P2, M20)
     /// 3 sides split  (P0, M01, M20), (M01, P1, M12), (M12, P2, M20), (M01, M12, M20)
     /// ```
+    ///
+    /// The pieces depend on the tree alone, never on neighbouring pieces or
+    /// triangles: they cover the triangle exactly once, each wound like it.
     #[must_use]
     pub fn pieces(&self) -> Vec<PaintPiece> {
         const WHOLE: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];

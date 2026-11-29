@@ -951,6 +951,15 @@ mix of *A*₀, *A*₁ and *A*₂ whose weights are multiples of 2⁻ᵈ, *d* bei
 reader that keeps the weights, not the points, keeps the pieces exactly. Like the transforms
 ([5.4](#54-placing-the-meshes)), the points SHOULD be computed in `f64`.
 
+The pieces depend on the tree alone: a split uses the midpoints of its own node's sides, whatever
+the pieces around it do, so every tree this section allows has pieces, and they cover the triangle
+exactly once, each wound like it. Where a split side borders a piece that does not split that side,
+the midpoint is a corner of one piece and lies inside a side of the other, and both stay as they
+are. A program that shares a midpoint between neighbouring pieces, as painters do, builds the same
+pieces for the trees painters write. For a tree they never write, it may take a corner of a
+neighbouring piece in place of a midpoint and build pieces that fold over each other; the pieces
+above are still what the tree means.
+
 A node's **depth** is 0 for the root and one more than its parent's for every other node. A node
 deeper than 32 makes the document malformed. Real paint is far shallower: each level halves
 sides, and 32 levels make pieces billions of times smaller than their triangle.
