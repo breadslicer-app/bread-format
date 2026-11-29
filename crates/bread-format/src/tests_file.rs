@@ -7,7 +7,7 @@ use crate::app::{
     DecodeDocumentsError, EncodeDocumentsError, HOLLOWS_TAG, HOLLOWS_VERSION, HollowEntry,
     SETTINGS_TAG, SETTINGS_VERSION, SUPPORTS_TAG, SUPPORTS_VERSION, SupportEntry, encode_hollows,
 };
-use crate::container::{BreadReader, BreadWriter, ChunkTag};
+use crate::container::{BreadReader, BreadWriter, Chunk, ChunkTag};
 use crate::file::{
     BreadFile, ReadFileError, THUMBNAIL_TAG, THUMBNAIL_VERSION, WriteFileError, read_file,
     supported_version, write_file,
@@ -18,6 +18,9 @@ use crate::metadata::{EncodeMetadataError, METADATA_TAG, METADATA_VERSION, Metad
 use crate::preview::{
     DecodePreviewsError, SUPPORT_PREVIEW_TAG, SUPPORT_PREVIEW_VERSION, SupportPreview,
 };
+use crate::program::{
+    DecodeProgramDataError, EncodeProgramDataError, PROGRAM_TAG, PROGRAM_VERSION, ProgramEntry,
+};
 use crate::role::{
     DecodeRolesError, EncodeRolesError, ROLE_RAFT, ROLE_SUPPORTS, ROLE_TAG, ROLE_VERSION,
     RoleEntry, encode_roles,
@@ -27,6 +30,11 @@ use crate::surface::{SURFACE_TAG, SURFACE_VERSION, SurfaceEntry};
 use crate::tests_preview::preview;
 use crate::tests_scene::scene;
 use crate::tests_surface::paint;
+use crate::tests_volume::{by_hand, volume, volume_scene};
+use crate::volume::{
+    DecodeVolumesError, VOLUME_MODIFIER, VOLUME_NEGATIVE, VOLUME_SUPPORT_BLOCKER,
+    VOLUME_SUPPORT_ENFORCER, VOLUME_TAG, VOLUME_UNCUT, VOLUME_VERSION, VolumeEntry,
+};
 
 fn supports(model: usize, support: usize, text: &str) -> SupportEntry {
     SupportEntry {
@@ -54,11 +62,12 @@ const THUMBNAIL: &[u8] = b"\x89PNG\r\n\x1a\nthe rest of a picture";
 
 /// The test scene with a thumbnail and settings, and a hollowed model with
 /// supports shown by the leaf with an empty mesh, their preview, paint, and
-/// roles: the support leaf named as supports, as it may be, and a raft; and
-/// a title.
+/// roles: the support leaf named as supports, as it may be, and a raft; a
+/// title; and volumes: an enforcer and a modifier on the hollowed model, and
+/// a negative volume on the first leaf, with the model before the cut.
 fn file() -> BreadFile {
     BreadFile {
-        scene: scene(),
+        scene: volume_scene(),
         settings: Some(b"version = 1\nprinter = \"example\"\n".to_vec()),
         supports: vec![supports(1, 2, "tips, trunks and rafts")],
         hollows: vec![hollow(1, 0, "settings and drains")],
@@ -67,7 +76,45 @@ fn file() -> BreadFile {
         surface: vec![paint(0, 0), paint(1, 1), paint(1, 2)],
         roles: vec![role(2, ROLE_SUPPORTS), role(4, ROLE_RAFT)],
         metadata: vec![MetadataEntry::text(None, "title", "Two wolves")],
+        volumes: file_volumes(),
+        program_data: vec![
+            program("caliper", Some(1), "measured = true"),
+            program("nudl", None, "[print]"),
+            program("nudl", Some(3), "supports = \"tree\""),
+        ],
+        other_chunks: Vec::new(),
     }
+}
+
+fn program(program: &str, node: Option<usize>, text: &str) -> ProgramEntry {
+    ProgramEntry {
+        program: program.into(),
+        node,
+        version: 1,
+        document: text.as_bytes().to_vec(),
+    }
+}
+
+fn chunk(tag: &[u8; 4], version: u16, payload: &[u8]) -> Chunk {
+    Chunk {
+        tag: ChunkTag(*tag),
+        version,
+        payload: payload.to_vec(),
+    }
+}
+
+fn file_volumes() -> Vec<VolumeEntry> {
+    vec![
+        volume(0, VOLUME_NEGATIVE, 4),
+        volume(0, VOLUME_UNCUT, 1),
+        volume(1, VOLUME_SUPPORT_ENFORCER, 3),
+        VolumeEntry {
+            generator: "nudl".into(),
+            version: 1,
+            document: b"infill = 40".to_vec(),
+            ..volume(1, VOLUME_MODIFIER, 4)
+        },
+    ]
 }
 
 fn role(leaf: usize, role: u8) -> RoleEntry {
@@ -133,8 +180,12 @@ fn chunks_come_in_order() {
             SETTINGS_TAG,
             SUPPORTS_TAG,
             HOLLOWS_TAG,
+            PROGRAM_TAG,
             SURFACE_TAG,
             ROLE_TAG,
+            VOLUME_TAG,
+            MESH_TAG,
+            MESH_TAG,
             MESH_TAG,
             MESH_TAG,
             MESH_TAG,
@@ -167,6 +218,8 @@ fn supported_versions_are_the_ones_written() {
         (SURFACE_TAG, SURFACE_VERSION),
         (ROLE_TAG, ROLE_VERSION),
         (METADATA_TAG, METADATA_VERSION),
+        (VOLUME_TAG, VOLUME_VERSION),
+        (PROGRAM_TAG, PROGRAM_VERSION),
     ] {
         assert_eq!(supported_version(tag), Some(version), "{tag}");
     }
@@ -175,16 +228,69 @@ fn supported_versions_are_the_ones_written() {
 }
 
 #[test]
-fn unknown_chunks_are_skipped() {
+fn unknown_chunks_are_carried_and_written_back_last() {
     let bytes = write(&file());
     let extended = rewrite(&bytes, |tag, version, payload| {
-        vec![
-            (ChunkTag(*b"NEW1"), 9, b"from a newer build".to_vec()),
-            (ChunkTag(*b"priv"), 1, b"a program's own data".to_vec()),
-            (tag, version, payload),
-        ]
+        if tag == SCENE_TAG {
+            vec![
+                (tag, version, payload),
+                (ChunkTag(*b"NEW1"), 9, b"from a newer build".to_vec()),
+                (ChunkTag(*b"priv"), 1, b"a program's own data".to_vec()),
+            ]
+        } else {
+            vec![(tag, version, payload)]
+        }
+    });
+    let back = read_file(extended.as_slice()).unwrap();
+    let carried = vec![
+        chunk(b"NEW1", 9, b"from a newer build"),
+        chunk(b"priv", 1, b"a program's own data"),
+    ];
+    assert_eq!(
+        back,
+        BreadFile {
+            other_chunks: carried.clone(),
+            ..file()
+        }
+    );
+    let written = write(&back);
+    let mut expected = tags(&bytes);
+    expected.extend([ChunkTag(*b"NEW1"), ChunkTag(*b"priv")]);
+    assert_eq!(tags(&written), expected);
+    assert_eq!(read_file(written.as_slice()).unwrap().other_chunks, carried);
+}
+
+#[test]
+fn a_chunk_whose_tag_no_writer_may_write_is_skipped() {
+    let bytes = write(&file());
+    let extended = rewrite(&bytes, |tag, version, payload| {
+        let mut chunks = vec![(tag, version, payload)];
+        if tag == SCENE_TAG {
+            for bad in [*b"1abc", *b"ab c", *b"\xffABC"] {
+                chunks.push((ChunkTag(bad), 1, b"junk".to_vec()));
+            }
+        }
+        chunks
     });
     assert_eq!(read_file(extended.as_slice()).unwrap(), file());
+}
+
+#[test]
+fn other_chunks_a_writer_must_not_write_are_refused() {
+    for tag in [*b"MESH", *b"PROG", *b"1abc", *b"ab c"] {
+        let file = BreadFile {
+            other_chunks: vec![chunk(&tag, 1, b"")],
+            ..file()
+        };
+        assert!(
+            matches!(
+                write_file(&file, Vec::new()),
+                Err(WriteFileError::OtherChunk { tag: t }) if t == ChunkTag(tag)
+            ),
+            "{}",
+            ChunkTag(tag)
+        );
+    }
 }
 
 #[test]
@@ -201,6 +307,7 @@ fn a_newer_version_or_version_0_is_refused() {
         (SURFACE_TAG, SURFACE_VERSION),
         (ROLE_TAG, ROLE_VERSION),
         (METADATA_TAG, METADATA_VERSION),
+        (PROGRAM_TAG, PROGRAM_VERSION),
     ] {
         for bad in [0, supported + 1] {
             let changed = rewrite(&bytes, |t, version, payload| {
@@ -311,7 +418,7 @@ fn a_damaged_chunk_is_reported() {
     assert!(matches!(
         read_file(without(&bytes, MESH_TAG).as_slice()),
         Err(ReadFileError::Scene(DecodeSceneError::MeshCount {
-            named: 3,
+            named: 5,
             found: 0
         }))
     ));
@@ -725,6 +832,159 @@ fn two_metadata_chunks_are_refused() {
         read_file(bytes.as_slice()),
         Err(ReadFileError::ChunkCount {
             tag: METADATA_TAG,
+            count: 2
+        })
+    ));
+}
+
+#[test]
+fn a_reader_that_skips_the_volumes_sees_the_same_file() {
+    let file = file();
+    let back = read_file(without(&write(&file), VOLUME_TAG).as_slice()).unwrap();
+    assert_eq!(
+        back,
+        BreadFile {
+            volumes: Vec::new(),
+            ..file
+        }
+    );
+}
+
+/// Volume entries that each break a rule across chunks: of a support leaf,
+/// of a raft, and a negative volume of the hollowed model.
+fn conflicting_volumes() -> [(Vec<VolumeEntry>, usize); 3] {
+    [
+        (vec![volume(2, VOLUME_SUPPORT_BLOCKER, 3)], 2),
+        (vec![volume(4, VOLUME_SUPPORT_ENFORCER, 3)], 4),
+        (
+            vec![volume(1, VOLUME_NEGATIVE, 3), volume(1, VOLUME_UNCUT, 0)],
+            1,
+        ),
+    ]
+}
+
+#[test]
+fn volumes_belong_to_models_and_never_cut_a_hollow() {
+    for (volumes, leaf) in conflicting_volumes() {
+        let file = BreadFile { volumes, ..file() };
+        assert!(matches!(
+            write_file(&file, Vec::new()),
+            Err(WriteFileError::VolumeConflict { model }) if model == leaf
+        ));
+    }
+}
+
+#[test]
+fn a_reader_refuses_volumes_that_contradict_the_other_chunks() {
+    for (volumes, leaf) in conflicting_volumes() {
+        let payload = by_hand(&volumes);
+        let bytes = rewrite(&write(&file()), |tag, version, original| {
+            if tag == VOLUME_TAG {
+                vec![(tag, version, payload.clone())]
+            } else {
+                vec![(tag, version, original)]
+            }
+        });
+        assert!(matches!(
+            read_file(bytes.as_slice()),
+            Err(ReadFileError::VolumeConflict { model }) if model == leaf
+        ));
+    }
+}
+
+#[test]
+fn a_reserved_volume_kind_contradicts_nothing() {
+    // Kind 9 of the support leaf: a reserved kind means nothing.
+    let mut volumes = file_volumes();
+    volumes.push(volume(2, 9, 3));
+    let payload = by_hand(&volumes);
+    let bytes = rewrite(&write(&file()), |tag, version, original| {
+        if tag == VOLUME_TAG {
+            vec![(tag, version, payload.clone())]
+        } else {
+            vec![(tag, version, original)]
+        }
+    });
+    let back = read_file(bytes.as_slice()).unwrap();
+    assert_eq!(back.volumes, volumes);
+}
+
+#[test]
+fn a_damaged_volume_chunk_is_refused() {
+    let bytes = rewrite(&write(&file()), |tag, version, payload| {
+        if tag == VOLUME_TAG {
+            vec![(tag, version, payload[..payload.len() - 1].to_vec())]
+        } else {
+            vec![(tag, version, payload)]
+        }
+    });
+    assert!(matches!(
+        read_file(bytes.as_slice()),
+        Err(ReadFileError::Volumes(DecodeVolumesError::Malformed))
+    ));
+}
+
+#[test]
+fn a_reader_that_skips_the_program_data_sees_the_same_file() {
+    let file = file();
+    let back = read_file(without(&write(&file), PROGRAM_TAG).as_slice()).unwrap();
+    assert_eq!(
+        back,
+        BreadFile {
+            program_data: Vec::new(),
+            ..file
+        }
+    );
+}
+
+#[test]
+fn program_data_a_writer_must_not_write_is_refused() {
+    let mut file = file();
+    file.program_data
+        .push(program("nudl", Some(9), "a node that is not there"));
+    assert!(matches!(
+        write_file(&file, Vec::new()),
+        Err(WriteFileError::ProgramData(
+            EncodeProgramDataError::NoSuchNode { node: 9 }
+        ))
+    ));
+}
+
+#[test]
+fn program_data_that_names_no_node_is_refused() {
+    let file = file();
+    let other = BreadFile {
+        program_data: vec![program("nudl", Some(0), "")],
+        ..file.clone()
+    };
+    let payload = rewrite(&write(&other), |tag, version, payload| {
+        if tag == PROGRAM_TAG {
+            let mut payload = payload;
+            // The subject follows the count and the name: 4 + 4 + 4 bytes.
+            payload[12..16].copy_from_slice(&9u32.to_le_bytes());
+            vec![(tag, version, payload)]
+        } else {
+            vec![(tag, version, payload)]
+        }
+    });
+    assert!(matches!(
+        read_file(payload.as_slice()),
+        Err(ReadFileError::ProgramData(
+            DecodeProgramDataError::NoSuchNode
+        ))
+    ));
+}
+
+#[test]
+fn two_program_data_chunks_are_refused() {
+    let bytes = rewrite(&write(&file()), |tag, version, payload| {
+        let copies = if tag == PROGRAM_TAG { 2 } else { 1 };
+        vec![(tag, version, payload); copies]
+    });
+    assert!(matches!(
+        read_file(bytes.as_slice()),
+        Err(ReadFileError::ChunkCount {
+            tag: PROGRAM_TAG,
             count: 2
         })
     ));

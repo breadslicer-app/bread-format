@@ -664,6 +664,8 @@ file](#44-reading-a-file)).
 | `SURF` | 1 | at most one | paint on the faces of models | [10](#10-surface-paint-surf) |
 | `ROLE` | 1 | at most one | what each leaf is: a model, supports or a raft | [11](#11-roles-role) |
 | `META` | 1 | at most one | who made the file, its license, and lasting ids for its parts | [12](#12-metadata-meta) |
+| `PROG` | 1 | at most one | program data: each program's own settings and documents | [13](#13-program-data-prog) |
+| `VOLM` | 1 | at most one | volumes that act on a model without printing: support enforcers and blockers, modifiers and negative volumes | [14](#14-volumes-volm) |
 
 *Version* is the chunk version this document describes. A reader that reads a tag MUST refuse a file
 that holds a different number of chunks of that tag than *Per file* allows.
@@ -672,7 +674,10 @@ A new official chunk, or a new version of one, is added to this table by a chang
 
 ### 7.2 Private chunks
 
-A program can store data of its own in a private chunk, without an official tag:
+A program can store data of its own in a private chunk, without an official tag. Most programs
+need none: the program data chunk ([13](#13-program-data-prog)) keeps a document for each program
+under an official tag, where program names never clash and readers check what the documents are
+about. A private chunk follows these rules:
 
 - A private chunk MUST NOT change what the official chunks mean. A reader that skips it MUST still
   read the rest of the file right: the same meshes, placed by the same scene.
@@ -699,8 +704,8 @@ application chunks so far come from Breadslicer, the slicer the format started i
 
 The payload is Breadslicer's project settings document, with no envelope: a UTF-8 TOML document
 that starts with its own version, holding the printer, the resin and the export format. Another
-program SHOULD keep settings of its own in a private chunk ([7.2](#72-private-chunks)), not in
-`PROJ`.
+program SHOULD keep settings of its own in the program data chunk ([13](#13-program-data-prog)),
+not in `PROJ`.
 
 A reader that skips `PROJ` sees the same scene, without the settings it was prepared with.
 
@@ -752,9 +757,10 @@ model's leaf shows the hollow, which is what prints. The document describes the 
 made, the hollowing settings and the drain holes, so the program that wrote it can hollow the
 original again with new settings or drains.
 
-The original is a mesh of the file like any other, but usually no leaf shows it: a reader that does
-not use `HOLW` keeps it without drawing it ([5.4](#54-placing-the-meshes)), so it never appears on
-top of the hollow. A leaf may still show it, for example a solid copy of the same model, since a
+The original is in the same space as the hollow: it is placed like the model's leaf, with the
+leaf's world transform, wherever the leaf is shown ([5.4](#54-placing-the-meshes)). The original is
+a mesh of the file like any other, but usually no leaf shows it: a reader that does not use `HOLW`
+keeps it without drawing it, so it never appears on top of the hollow. A leaf may still show it, for example a solid copy of the same model, since a
 mesh several leaves show is stored once.
 
 A reader that skips `HOLW` sees the hollowed models, as they will print, without their originals.
@@ -1123,3 +1129,157 @@ chunk ([7.1](#71-official-chunks)). Then:
 
 A program that changes a node keeps its metadata. A program that writes a file back without some of
 its nodes drops the entries about them.
+
+## 13. Program data (`PROG`)
+
+Several programs can work on the same file: a resin slicer, a filament slicer, a measuring tool.
+They share the scene and the meshes, and what means the same to all of them, such as the metadata
+and the surface paint. What belongs to one program alone, such as its settings for the whole file or
+for one object, it keeps in this chunk, as documents of its own. Each program reads its own entries
+and leaves the others alone. The chunk is optional, and nothing else in the file depends on it.
+This section describes chunk version 1.
+
+### 13.1 Layout
+
+| Field | Type | Meaning |
+|---|---|---|
+| entries | count | how many entries follow |
+| program | byte string | the name of the program the entry belongs to, such as `nudl` |
+| subject | `u32` | what the entry is about: a node index in the scene chunk ([5](#5-scene-scne)), or `FFFFFFFF` for the whole file |
+| document version | `u32` | the program's own version of the document |
+| document | byte string | the document: whatever the program makes of it |
+
+The last four fields repeat for every entry, so each entry takes at least 17 bytes.
+
+A program name is 1 to 64 bytes of lowercase ASCII letters, digits, `.`, `-` and `_`, the first of
+them a letter, as a metadata key is ([12.1](#121-layout)). It names the program, not its version,
+which goes in the document version or the document. Names are not registered: a program picks its
+own name, and SHOULD pick one that another program is unlikely to use.
+
+A subject that is a node can be any node: a leaf, or a group that stands for an object made of
+several parts.
+
+A writer:
+
+- MUST NOT write two entries with the same program and subject;
+- MUST NOT write a program name that breaks the rules above;
+- SHOULD write the entries in increasing order of program name, bytewise, then of subject, and the
+  chunk after the application chunks and before the surface paint chunk.
+
+### 13.2 Reading it
+
+A reader that reads `PROG`:
+
+- MUST refuse the chunk as malformed if a program name breaks the rules of 13.1;
+- MUST refuse the file if an entry's subject is neither a node of the scene nor `FFFFFFFF`, or if
+  two entries have the same program and subject;
+- MUST NOT refuse the file for what a document holds. A program SHOULD treat its own entries whose
+  document version is newer than the ones it supports, or whose document it cannot read, as absent.
+  It treats the entries of other programs as absent too.
+
+A program that writes the file back SHOULD keep the entries of other programs as they are. A
+program that writes it back without some of its nodes drops the entries about them, and one that
+changes which index a node has gives each entry the node's new index, or drops it.
+
+A reader that skips `PROG` reads the same scene, without the programs' documents.
+
+## 14. Volumes (`VOLM`)
+
+A volume is a mesh that belongs to a model and acts on it without being printed: a region where
+supports must go, where they must not touch, where the model prints with other settings, or that
+was cut away from the model. Filament slicers keep such volumes with each object. The volume chunk
+lists them. It is optional: a reader that skips it sees every model as it prints, and no volume
+([14.2](#142-reading-it)). This section describes chunk version 1.
+
+A volume's mesh is a mesh of the file that no leaf shows, so a reader that does not read this chunk
+keeps it without drawing it ([5.4](#54-placing-the-meshes)). A volume belongs to one model, the leaf
+it acts on, and is placed in that leaf's own space: it moves with the model, and with every copy of
+it.
+
+### 14.1 Layout
+
+| Field | Type | Meaning |
+|---|---|---|
+| entries | count | how many entries follow |
+| model | `u32` | the node index of the model's leaf in the scene chunk ([5](#5-scene-scne)) |
+| kind | `u8` | what the entry is: `1` support enforcer, `2` support blocker, `3` modifier, `4` negative volume, `5` the model before it was cut |
+| mesh | `u32` | the index of the entry's mesh ([5.1](#51-layout)) |
+| name | optional string | the entry's name |
+| has transform | `u8` | `0`: the identity, and nothing follows. `1`: twelve `f64` follow. |
+| linear part | 9 `f64` | the 3 × 3 matrix *M*, row by row; present only when *has transform* is `1` |
+| translation | 3 `f64` | the vector *t*; present only when *has transform* is `1` |
+| generator | byte string | the name of what wrote the document, as UTF-8 text, such as `nudl`; empty when there is no document |
+| document version | `u32` | the generator's own version of the document |
+| document | byte string | the document |
+
+The fields from *model* on repeat for every entry, so each entry takes at least 23 bytes. Kinds 0 and
+6 to 255 are reserved.
+
+The transform takes a point of the entry's mesh to the model leaf's own space, the space of the mesh
+the leaf shows, the way a node's transform takes a point to its parent's space
+([5.2](#52-records)). A program that shows a volume shows it with *W*(leaf) ∘ *T*(entry), for every
+place the leaf is shown ([5.4](#54-placing-the-meshes)).
+
+What each kind means:
+
+- **Support enforcer (`1`).** Supports go where the model's surface inside the volume needs them,
+  even where the program's settings would leave them out.
+- **Support blocker (`2`).** No support touches the model's surface inside the volume. Kinds 1 and 2
+  say for a region what surface paint of kinds 1 and 2 says for triangles ([10.1](#101-layout)).
+- **Modifier (`3`).** Inside the volume, the model prints with other settings. The document holds
+  them, in the generator's own format.
+- **Negative volume (`4`).** The volume was cut away from the model. The model's leaf shows the
+  model already cut, which is what prints; the entry keeps the volume, so a program can move it or
+  change it and cut again.
+- **The model before it was cut (`5`).** The model's mesh before its negative volumes were cut
+  away, in the leaf's own space, so it has no transform. A program that changes the negative
+  volumes cuts them from this mesh again.
+
+The document of a modifier holds its settings. For the other kinds it holds whatever the generator
+keeps about the entry, such as how a volume was made, and it is usually empty.
+
+A writer:
+
+- MUST name, as a model, a leaf that is a model: not the support leaf of a
+  [`SUPP`](#supp-supports) entry, and not a leaf the role chunk names as supports or as a raft
+  ([11](#11-roles-role));
+- MUST NOT name, in an entry of kinds 1 to 4, a mesh that a leaf shows, directly or through a mesh
+  resource: a volume never prints. The mesh of a kind 5 entry may be shown, for example by an uncut
+  copy of the same model, as an original of `HOLW` may ([7.3](#holw-hollowed-models));
+- MUST write a kind 5 entry with no transform;
+- MUST give a model that has a negative volume exactly one kind 5 entry, and MUST NOT give a kind 5
+  entry to a model without one;
+- MUST NOT give a negative volume to the model of a `HOLW` entry. Its leaf shows the hollow, and
+  `HOLW` keeps the solid it was hollowed from: this version does not say whether a cut comes before
+  or after the hollowing. A program that needs both cuts the model first, and keeps the cut solid as
+  the original of the hollow, without the negative volumes;
+- MUST NOT write a reserved kind;
+- SHOULD write the entries in increasing order of model, then kind, and the chunk after the role
+  chunk and before the `MESH` chunks.
+
+Several entries may name the same mesh, such as one enforcer that several models share: a mesh is
+stored once, however many entries name it.
+
+### 14.2 Reading it
+
+A reader that reads `VOLM`:
+
+- MUST refuse the chunk as malformed if a generator name is not valid UTF-8;
+- MUST refuse the file if an entry's model names no node of the scene, or a node that is not a
+  leaf, or if its mesh names no mesh;
+- for the entries of kinds 1 to 5, MUST refuse the file if a model is the support leaf of a `SUPP`
+  entry, or a leaf the role chunk names as supports or as a raft; if a leaf shows the mesh of an
+  entry of kinds 1 to 4; if a kind 5 entry has a transform; if a model has a negative volume and no
+  kind 5 entry, a kind 5 entry and no negative volume, or two kind 5 entries; or if the model of a
+  `HOLW` entry has an entry of kind 4 or 5;
+- SHOULD treat as absent an entry of a reserved kind, and a modifier whose generator it does not
+  know or whose document version is newer than the ones it supports: the model then prints with
+  its own settings there.
+
+A reader that skips `VOLM` sees each model as its leaf shows it: what prints, negative volumes
+already cut. No leaf shows a volume, so it never shows one. It prints without the enforcers, the
+blockers and the modifiers.
+
+A program that writes a file back without a model drops the entries of that model. A program that
+changes a model's mesh SHOULD check that its volumes still belong where they are, and a program
+that changes a model's negative volumes writes the cut model again.
