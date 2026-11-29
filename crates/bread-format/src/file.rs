@@ -5,7 +5,8 @@
 
 //! A whole `.bread` file: the thumbnail when there is one, the scene chunk,
 //! the metadata when there is any, the project settings, the supports, the hollows and the surface paint when
-//! there are any, the roles of leaves that are not models, then one mesh
+//! there are any, the roles of leaves that are not models, the volumes that act
+//! on models when there are any, then one mesh
 //! chunk per mesh of the scene, in its order, and last the support previews
 //! when there are any.
 //!
@@ -47,6 +48,10 @@ use crate::surface::{
     DecodeSurfaceError, EncodeSurfaceError, SURFACE_TAG, SURFACE_VERSION, SurfaceEntry,
     decode_surface, encode_surface,
 };
+use crate::volume::{
+    DecodeVolumesError, EncodeVolumesError, VOLUME_NEGATIVE, VOLUME_TAG, VOLUME_UNCUT,
+    VOLUME_VERSION, VolumeEntry, decode_volumes, encode_volumes,
+};
 
 /// The tag of the thumbnail chunk, whose payload is a PNG file. Section 8
 /// asks writers to put it first, so a program that only wants the picture
@@ -86,6 +91,10 @@ pub struct BreadFile {
     /// Reading leaves out what breaks a rule of section 12, so metadata never
     /// makes a file unreadable.
     pub metadata: Vec<MetadataEntry>,
+    /// Meshes that act on a model without printing: support enforcers and
+    /// blockers, modifiers, and negative volumes with the model before the
+    /// cut. No leaf shows a volume's mesh.
+    pub volumes: Vec<VolumeEntry>,
 }
 
 /// Why a file could not be written.
@@ -105,6 +114,12 @@ pub enum WriteFileError {
         leaf: usize,
     },
     Metadata(EncodeMetadataError),
+    Volumes(EncodeVolumesError),
+    /// A volume belongs to a support leaf or a leaf with the role of
+    /// supports or a raft, or a hollowed model has a negative volume.
+    VolumeConflict {
+        model: usize,
+    },
     /// A support leaf shows a mesh with vertices or triangles: support
     /// leaves are stored with an empty mesh.
     SupportMeshNotEmpty {
@@ -132,6 +147,8 @@ impl fmt::Display for WriteFileError {
             Self::Roles(err) => write!(f, "{err}"),
             Self::RoleConflict { leaf } => write!(f, "{}", RoleConflict(*leaf)),
             Self::Metadata(err) => write!(f, "{err}"),
+            Self::Volumes(err) => write!(f, "{err}"),
+            Self::VolumeConflict { model } => write!(f, "{}", VolumeConflict(*model)),
             Self::SupportMeshNotEmpty { leaf } => {
                 write!(
                     f,
@@ -190,6 +207,12 @@ pub enum ReadFileError {
     PreviewWithoutSupports {
         leaf: usize,
     },
+    Volumes(DecodeVolumesError),
+    /// A volume belongs to a support leaf or a leaf with the role of
+    /// supports or a raft, or a hollowed model has a negative volume.
+    VolumeConflict {
+        model: usize,
+    },
 }
 
 impl fmt::Display for ReadFileError {
@@ -217,6 +240,8 @@ impl fmt::Display for ReadFileError {
             Self::PreviewWithoutSupports { leaf } => {
                 write!(f, "{}", PreviewWithoutSupports(*leaf))
             }
+            Self::Volumes(err) => write!(f, "{err}"),
+            Self::VolumeConflict { model } => write!(f, "{}", VolumeConflict(*model)),
         }
     }
 }
@@ -231,6 +256,19 @@ impl fmt::Display for RoleConflict {
         write!(
             f,
             "the role of leaf {} contradicts the supports or hollows",
+            self.0
+        )
+    }
+}
+
+/// The message of both `VolumeConflict` errors.
+struct VolumeConflict(usize);
+
+impl fmt::Display for VolumeConflict {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the volumes of leaf {} contradict the supports, hollows or roles",
             self.0
         )
     }
@@ -280,6 +318,7 @@ pub fn supported_version(tag: ChunkTag) -> Option<u16> {
         SURFACE_TAG => SURFACE_VERSION,
         ROLE_TAG => ROLE_VERSION,
         METADATA_TAG => METADATA_VERSION,
+        VOLUME_TAG => VOLUME_VERSION,
         _ => return None,
     })
 }
@@ -296,6 +335,7 @@ pub fn write_file<W: Write>(file: &BreadFile, out: W) -> Result<W, WriteFileErro
     let surface = encode_surface(&file.surface, scene).map_err(WriteFileError::Surface)?;
     let roles = encode_roles(&file.roles, scene).map_err(WriteFileError::Roles)?;
     let metadata = encode_metadata(&file.metadata, scene).map_err(WriteFileError::Metadata)?;
+    let volumes = encode_volumes(&file.volumes, scene).map_err(WriteFileError::Volumes)?;
     for entry in &file.supports {
         let leaf = entry.support;
         if scene
@@ -313,6 +353,10 @@ pub fn write_file<W: Write>(file: &BreadFile, out: W) -> Result<W, WriteFileErro
     }
     if let Some(leaf) = role_conflict(&file.roles, &file.supports, &file.hollows) {
         return Err(WriteFileError::RoleConflict { leaf });
+    }
+    if let Some(model) = volume_conflict(&file.volumes, &file.supports, &file.hollows, &file.roles)
+    {
+        return Err(WriteFileError::VolumeConflict { model });
     }
     // Each mesh is encoded on its own, so they are encoded side by side.
     let meshes: Vec<Vec<u8>> = parallel::map(&scene.meshes, encode_mesh_v2)
@@ -342,6 +386,9 @@ pub fn write_file<W: Write>(file: &BreadFile, out: W) -> Result<W, WriteFileErro
     }
     if !file.roles.is_empty() {
         writer.chunk(ROLE_TAG, ROLE_VERSION, &roles)?;
+    }
+    if !file.volumes.is_empty() {
+        writer.chunk(VOLUME_TAG, VOLUME_VERSION, &volumes)?;
     }
     for payload in &meshes {
         writer.chunk(MESH_TAG, MESH_VERSION, payload)?;
@@ -403,6 +450,7 @@ fn read_chunks<'scope, R: Read>(
         Vec::new(),
     );
     let (mut surfaces, mut roles, mut metadata) = (Vec::new(), Vec::new(), Vec::new());
+    let mut volumes = Vec::new();
     let mut pending: Vec<PendingMesh<'scope>> = Vec::new();
     let mut running = std::collections::VecDeque::new();
     let threads = parallel::threads();
@@ -430,6 +478,7 @@ fn read_chunks<'scope, R: Read>(
                 SURFACE_TAG => surfaces.push(chunk.payload),
                 ROLE_TAG => roles.push(chunk.payload),
                 METADATA_TAG => metadata.push(chunk.payload),
+                VOLUME_TAG => volumes.push(chunk.payload),
                 _ => {
                     let (version, payload) = (chunk.version, chunk.payload);
                     if threads < 2 || payload.len() < MESH_ON_ITS_OWN_THREAD {
@@ -477,6 +526,7 @@ fn read_chunks<'scope, R: Read>(
     let surface = single(SURFACE_TAG, surfaces)?;
     let roles = single(ROLE_TAG, roles)?;
     let metadata = single(METADATA_TAG, metadata)?;
+    let volumes = single(VOLUME_TAG, volumes)?;
 
     let scene = decode_scene(&scene, meshes).map_err(ReadFileError::Scene)?;
     let supports = match supports {
@@ -510,6 +560,13 @@ fn read_chunks<'scope, R: Read>(
     if let Some(leaf) = role_conflict(&roles, &supports, &hollows) {
         return Err(ReadFileError::RoleConflict { leaf });
     }
+    let volumes = match volumes {
+        None => Vec::new(),
+        Some(payload) => decode_volumes(&payload, &scene).map_err(ReadFileError::Volumes)?,
+    };
+    if let Some(model) = volume_conflict(&volumes, &supports, &hollows, &roles) {
+        return Err(ReadFileError::VolumeConflict { model });
+    }
     let metadata = metadata.map_or_else(Vec::new, |payload| decode_metadata(&payload, &scene));
     Ok(BreadFile {
         scene,
@@ -521,6 +578,7 @@ fn read_chunks<'scope, R: Read>(
         surface,
         roles,
         metadata,
+        volumes,
     })
 }
 
@@ -544,6 +602,33 @@ fn role_conflict(
             raft_on_support || model
         })
         .map(|entry| entry.leaf)
+}
+
+/// The model of a volume entry that contradicts the supports, hollows or
+/// roles, which section 13 forbids: a support leaf, a leaf with the role of
+/// supports or of a raft, or a hollowed model with a negative volume or an
+/// uncut model. Reserved kinds mean nothing, so they contradict nothing.
+fn volume_conflict(
+    volumes: &[VolumeEntry],
+    supports: &[SupportEntry],
+    hollows: &[HollowEntry],
+    roles: &[RoleEntry],
+) -> Option<usize> {
+    volumes
+        .iter()
+        .filter(|entry| entry.is_known())
+        .find(|entry| {
+            let support = supports
+                .iter()
+                .any(|support| support.support == entry.model)
+                || roles
+                    .iter()
+                    .any(|role| role.is_known() && role.leaf == entry.model);
+            let cut = matches!(entry.kind, VOLUME_NEGATIVE | VOLUME_UNCUT)
+                && hollows.iter().any(|hollow| hollow.model == entry.model);
+            support || cut
+        })
+        .map(|entry| entry.model)
 }
 
 /// A support leaf that is also the model of a hollow, which section 7.3

@@ -307,6 +307,7 @@ fn one_leaf(mesh: Mesh) -> BreadFile {
         surface: Vec::new(),
         roles: Vec::new(),
         metadata: Vec::new(),
+        volumes: Vec::new(),
     }
 }
 
