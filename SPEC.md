@@ -664,7 +664,8 @@ file](#44-reading-a-file)).
 | `SURF` | 1 | at most one | paint on the faces of models | [10](#10-surface-paint-surf) |
 | `ROLE` | 1 | at most one | what each leaf is: a model, supports or a raft | [11](#11-roles-role) |
 | `META` | 1 | at most one | who made the file, its license, and lasting ids for its parts | [12](#12-metadata-meta) |
-| `VOLM` | 1 | at most one | volumes that act on a model without printing: support enforcers and blockers, modifiers and negative volumes | [13](#13-volumes-volm) |
+| `PROG` | 1 | at most one | program data: each program's own settings and documents | [13](#13-program-data-prog) |
+| `VOLM` | 1 | at most one | volumes that act on a model without printing: support enforcers and blockers, modifiers and negative volumes | [14](#14-volumes-volm) |
 
 *Version* is the chunk version this document describes. A reader that reads a tag MUST refuse a file
 that holds a different number of chunks of that tag than *Per file* allows.
@@ -673,7 +674,10 @@ A new official chunk, or a new version of one, is added to this table by a chang
 
 ### 7.2 Private chunks
 
-A program can store data of its own in a private chunk, without an official tag:
+A program can store data of its own in a private chunk, without an official tag. Most programs
+need none: the program data chunk ([13](#13-program-data-prog)) keeps a document for each program
+under an official tag, where program names never clash and readers check what the documents are
+about. A private chunk follows these rules:
 
 - A private chunk MUST NOT change what the official chunks mean. A reader that skips it MUST still
   read the rest of the file right: the same meshes, placed by the same scene.
@@ -700,8 +704,8 @@ application chunks so far come from Breadslicer, the slicer the format started i
 
 The payload is Breadslicer's project settings document, with no envelope: a UTF-8 TOML document
 that starts with its own version, holding the printer, the resin and the export format. Another
-program SHOULD keep settings of its own in a private chunk ([7.2](#72-private-chunks)), not in
-`PROJ`.
+program SHOULD keep settings of its own in the program data chunk ([13](#13-program-data-prog)),
+not in `PROJ`.
 
 A reader that skips `PROJ` sees the same scene, without the settings it was prepared with.
 
@@ -1036,20 +1040,73 @@ chunk ([7.1](#71-official-chunks)). Then:
 A program that changes a node keeps its metadata. A program that writes a file back without some of
 its nodes drops the entries about them.
 
-## 13. Volumes (`VOLM`)
+## 13. Program data (`PROG`)
+
+Several programs can work on the same file: a resin slicer, a filament slicer, a measuring tool.
+They share the scene and the meshes, and what means the same to all of them, such as the metadata
+and the surface paint. What belongs to one program alone, such as its settings for the whole file or
+for one object, it keeps in this chunk, as documents of its own. Each program reads its own entries
+and leaves the others alone. The chunk is optional, and nothing else in the file depends on it.
+This section describes chunk version 1.
+
+### 13.1 Layout
+
+| Field | Type | Meaning |
+|---|---|---|
+| entries | count | how many entries follow |
+| program | byte string | the name of the program the entry belongs to, such as `nudl` |
+| subject | `u32` | what the entry is about: a node index in the scene chunk ([5](#5-scene-scne)), or `FFFFFFFF` for the whole file |
+| document version | `u32` | the program's own version of the document |
+| document | byte string | the document: whatever the program makes of it |
+
+The last four fields repeat for every entry, so each entry takes at least 17 bytes.
+
+A program name is 1 to 64 bytes of lowercase ASCII letters, digits, `.`, `-` and `_`, the first of
+them a letter, as a metadata key is ([12.1](#121-layout)). It names the program, not its version,
+which goes in the document version or the document. Names are not registered: a program picks its
+own name, and SHOULD pick one that another program is unlikely to use.
+
+A subject that is a node can be any node: a leaf, or a group that stands for an object made of
+several parts.
+
+A writer:
+
+- MUST NOT write two entries with the same program and subject;
+- MUST NOT write a program name that breaks the rules above;
+- SHOULD write the entries in increasing order of program name, bytewise, then of subject, and the
+  chunk after the application chunks and before the surface paint chunk.
+
+### 13.2 Reading it
+
+A reader that reads `PROG`:
+
+- MUST refuse the chunk as malformed if a program name breaks the rules of 13.1;
+- MUST refuse the file if an entry's subject is neither a node of the scene nor `FFFFFFFF`, or if
+  two entries have the same program and subject;
+- MUST NOT refuse the file for what a document holds. A program SHOULD treat its own entries whose
+  document version is newer than the ones it supports, or whose document it cannot read, as absent.
+  It treats the entries of other programs as absent too.
+
+A program that writes the file back SHOULD keep the entries of other programs as they are. A
+program that writes it back without some of its nodes drops the entries about them, and one that
+changes which index a node has gives each entry the node's new index, or drops it.
+
+A reader that skips `PROG` reads the same scene, without the programs' documents.
+
+## 14. Volumes (`VOLM`)
 
 A volume is a mesh that belongs to a model and acts on it without being printed: a region where
 supports must go, where they must not touch, where the model prints with other settings, or that
 was cut away from the model. Filament slicers keep such volumes with each object. The volume chunk
 lists them. It is optional: a reader that skips it sees every model as it prints, and no volume
-([13.2](#132-reading-it)). This section describes chunk version 1.
+([14.2](#142-reading-it)). This section describes chunk version 1.
 
 A volume's mesh is a mesh of the file that no leaf shows, so a reader that does not read this chunk
 keeps it without drawing it ([5.4](#54-placing-the-meshes)). A volume belongs to one model, the leaf
 it acts on, and is placed in that leaf's own space: it moves with the model, and with every copy of
 it.
 
-### 13.1 Layout
+### 14.1 Layout
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -1113,7 +1170,7 @@ A writer:
 Several entries may name the same mesh, such as one enforcer that several models share: a mesh is
 stored once, however many entries name it.
 
-### 13.2 Reading it
+### 14.2 Reading it
 
 A reader that reads `VOLM`:
 

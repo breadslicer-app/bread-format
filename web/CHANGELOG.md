@@ -2,11 +2,20 @@
 
 Newest first.
 
-## 2026-11-29, conformance files for the volume chunk
+## 2026-11-29, the volume chunk
 
-- `conformance_valid` is 23 and `conformance_invalid` 31: the volume chunk (`VOLM`, #183) adds
-  `valid/volumes` and seven invalid `volume-*` files. `chunk_versions` and the specification's
-  version stay as they are until the version 3 release.
+- `chunk_versions` gains `VOLM`, version 1: meshes that act on a model without printing, such as
+  support enforcers and blockers, modifiers and negative volumes (#183).
+- `conformance_valid` is 24 and `conformance_invalid` 34: `valid/volumes` and seven invalid
+  `volume-*` files.
+
+## 2026-11-29, the program data chunk
+
+- `chunk_versions` gains `PROG`, version 1: each program's own settings and documents, about the
+  whole file or one node, so that several programs (Breadslicer, Caliper, nudl) share a file and
+  each reads its own entries (#184).
+- `conformance_valid` is 23 and `conformance_invalid` 27: `valid/program-data`, and
+  `invalid/program-no-such-node`, `program-same-subject` and `program-bad-name`.
 
 ## 2026-11-23, the Python reader from Python 3.10
 

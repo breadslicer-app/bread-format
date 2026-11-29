@@ -4,14 +4,20 @@
  */
 
 //! A whole `.bread` file: the thumbnail when there is one, the scene chunk,
-//! the metadata when there is any, the project settings, the supports, the hollows and the surface paint when
-//! there are any, the roles of leaves that are not models, the volumes that act
-//! on models when there are any, then one mesh
-//! chunk per mesh of the scene, in its order, and last the support previews
-//! when there are any.
+//! the metadata when there is any, the project settings, the supports, the
+//! hollows, the program data and the surface paint when there are any, the
+//! roles of leaves that are not models, the volumes that act on models when
+//! there are any, then one mesh chunk per mesh of the scene, in its order, the
+//! support previews when there are any, and last the chunks this build does
+//! not know.
 //!
-//! Reading skips the chunks this build does not know, official or private,
-//! and writing leaves them out, as section 7.2 allows. It also skips supports
+//! Reading keeps the chunks this build does not know, official or private, as
+//! they are, and writing writes them back at the end, in their order: a
+//! program that opens a file and saves it does not drop other programs'
+//! chunks. A program that changes the scene should drop them, since they may
+//! name nodes or meshes by an index that changed (section 7.2). Reading skips
+//! a chunk whose tag is not four ASCII letters or digits starting with a
+//! letter, which no writer may write. It also skips supports
 //! and hollows chunks of version 1, which only drafts of the format wrote, as
 //! section 7.3 allows: their models open without editable supports, and their
 //! hollows without the original. The support previews of draft supports are
@@ -25,7 +31,7 @@ use crate::app::{
     SETTINGS_TAG, SETTINGS_VERSION, SUPPORTS_TAG, SUPPORTS_VERSION, SupportEntry, decode_hollows,
     decode_supports, encode_hollows, encode_supports,
 };
-use crate::container::{BreadReader, BreadWriter, ChunkTag, ReadBreadError};
+use crate::container::{BreadReader, BreadWriter, Chunk, ChunkTag, ReadBreadError};
 use crate::mesh::{DecodeMeshError, EncodeMeshError, MESH_TAG, MESH_VERSION, Mesh, decode_mesh};
 use crate::mesh_v2::{decode_mesh_v2, encode_mesh_v2};
 use crate::metadata::{
@@ -36,6 +42,10 @@ use crate::parallel;
 use crate::preview::{
     DecodePreviewsError, EncodePreviewsError, SUPPORT_PREVIEW_TAG, SUPPORT_PREVIEW_VERSION,
     SupportPreview, decode_previews, encode_previews,
+};
+use crate::program::{
+    DecodeProgramDataError, EncodeProgramDataError, PROGRAM_TAG, PROGRAM_VERSION, ProgramEntry,
+    decode_program_data, encode_program_data,
 };
 use crate::role::{
     DecodeRolesError, EncodeRolesError, ROLE_RAFT, ROLE_TAG, ROLE_VERSION, RoleEntry, decode_roles,
@@ -95,6 +105,14 @@ pub struct BreadFile {
     /// blockers, modifiers, and negative volumes with the model before the
     /// cut. No leaf shows a volume's mesh.
     pub volumes: Vec<VolumeEntry>,
+    /// Each program's own documents, about the whole file or one node, each
+    /// carried without being read (section 13).
+    pub program_data: Vec<ProgramEntry>,
+    /// The chunks this build does not know, official or private, as they
+    /// were read, in their order. Writing writes them back last. A program
+    /// that changes the scene should clear them: they may name nodes or meshes
+    /// by an index that changed (section 7.2).
+    pub other_chunks: Vec<Chunk>,
 }
 
 /// Why a file could not be written.
@@ -119,6 +137,13 @@ pub enum WriteFileError {
     /// supports or a raft, or a hollowed model has a negative volume.
     VolumeConflict {
         model: usize,
+    },
+    ProgramData(EncodeProgramDataError),
+    /// One of `other_chunks` has a tag this build knows, which it writes
+    /// itself, or a tag that is not four ASCII letters or digits starting
+    /// with a letter.
+    OtherChunk {
+        tag: ChunkTag,
     },
     /// A support leaf shows a mesh with vertices or triangles: support
     /// leaves are stored with an empty mesh.
@@ -149,6 +174,11 @@ impl fmt::Display for WriteFileError {
             Self::Metadata(err) => write!(f, "{err}"),
             Self::Volumes(err) => write!(f, "{err}"),
             Self::VolumeConflict { model } => write!(f, "{}", VolumeConflict(*model)),
+            Self::ProgramData(err) => write!(f, "{err}"),
+            Self::OtherChunk { tag } => write!(
+                f,
+                "the {tag} chunk cannot be carried: its tag is known or not a tag"
+            ),
             Self::SupportMeshNotEmpty { leaf } => {
                 write!(
                     f,
@@ -194,6 +224,7 @@ pub enum ReadFileError {
     Previews(DecodePreviewsError),
     Surface(DecodeSurfaceError),
     Roles(DecodeRolesError),
+    ProgramData(DecodeProgramDataError),
     /// A role contradicts the supports or hollows: a support leaf given the
     /// role of a raft, or a model of either given a role.
     RoleConflict {
@@ -235,6 +266,7 @@ impl fmt::Display for ReadFileError {
             Self::Previews(err) => write!(f, "{err}"),
             Self::Surface(err) => write!(f, "{err}"),
             Self::Roles(err) => write!(f, "{err}"),
+            Self::ProgramData(err) => write!(f, "{err}"),
             Self::RoleConflict { leaf } => write!(f, "{}", RoleConflict(*leaf)),
             Self::SupportIsHollowed { leaf } => write!(f, "{}", SupportIsHollowed(*leaf)),
             Self::PreviewWithoutSupports { leaf } => {
@@ -319,6 +351,7 @@ pub fn supported_version(tag: ChunkTag) -> Option<u16> {
         ROLE_TAG => ROLE_VERSION,
         METADATA_TAG => METADATA_VERSION,
         VOLUME_TAG => VOLUME_VERSION,
+        PROGRAM_TAG => PROGRAM_VERSION,
         _ => return None,
     })
 }
@@ -336,6 +369,15 @@ pub fn write_file<W: Write>(file: &BreadFile, out: W) -> Result<W, WriteFileErro
     let roles = encode_roles(&file.roles, scene).map_err(WriteFileError::Roles)?;
     let metadata = encode_metadata(&file.metadata, scene).map_err(WriteFileError::Metadata)?;
     let volumes = encode_volumes(&file.volumes, scene).map_err(WriteFileError::Volumes)?;
+    let program_data =
+        encode_program_data(&file.program_data, scene).map_err(WriteFileError::ProgramData)?;
+    if let Some(chunk) = file
+        .other_chunks
+        .iter()
+        .find(|chunk| !is_tag(chunk.tag) || supported_version(chunk.tag).is_some())
+    {
+        return Err(WriteFileError::OtherChunk { tag: chunk.tag });
+    }
     for entry in &file.supports {
         let leaf = entry.support;
         if scene
@@ -381,6 +423,9 @@ pub fn write_file<W: Write>(file: &BreadFile, out: W) -> Result<W, WriteFileErro
     if !file.hollows.is_empty() {
         writer.chunk(HOLLOWS_TAG, HOLLOWS_VERSION, &hollows)?;
     }
+    if !file.program_data.is_empty() {
+        writer.chunk(PROGRAM_TAG, PROGRAM_VERSION, &program_data)?;
+    }
     if !file.surface.is_empty() {
         writer.chunk(SURFACE_TAG, SURFACE_VERSION, &surface)?;
     }
@@ -396,7 +441,16 @@ pub fn write_file<W: Write>(file: &BreadFile, out: W) -> Result<W, WriteFileErro
     if !file.support_previews.is_empty() {
         writer.chunk(SUPPORT_PREVIEW_TAG, SUPPORT_PREVIEW_VERSION, &previews)?;
     }
+    for chunk in &file.other_chunks {
+        writer.chunk(chunk.tag, chunk.version, &chunk.payload)?;
+    }
     Ok(writer.finish()?)
+}
+
+/// Whether `tag` is one a writer may write: four ASCII letters or digits,
+/// the first a letter (section 7).
+fn is_tag(tag: ChunkTag) -> bool {
+    tag.0[0].is_ascii_alphabetic() && tag.0.iter().all(u8::is_ascii_alphanumeric)
 }
 
 /// Mesh payloads smaller than this are decoded where they are read: a thread
@@ -449,14 +503,19 @@ fn read_chunks<'scope, R: Read>(
         Vec::new(),
         Vec::new(),
     );
-    let (mut surfaces, mut roles, mut metadata) = (Vec::new(), Vec::new(), Vec::new());
     let mut volumes = Vec::new();
+    let (mut surfaces, mut roles, mut metadata, mut programs) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut other_chunks = Vec::new();
     let mut pending: Vec<PendingMesh<'scope>> = Vec::new();
     let mut running = std::collections::VecDeque::new();
     let threads = parallel::threads();
     let mut read_all = || -> Result<(), ReadFileError> {
         while let Some(chunk) = reader.next_chunk()? {
             let Some(supported) = supported_version(chunk.tag) else {
+                if is_tag(chunk.tag) {
+                    other_chunks.push(chunk);
+                }
                 continue;
             };
             if chunk.version == 0 || chunk.version > supported {
@@ -479,6 +538,7 @@ fn read_chunks<'scope, R: Read>(
                 ROLE_TAG => roles.push(chunk.payload),
                 METADATA_TAG => metadata.push(chunk.payload),
                 VOLUME_TAG => volumes.push(chunk.payload),
+                PROGRAM_TAG => programs.push(chunk.payload),
                 _ => {
                     let (version, payload) = (chunk.version, chunk.payload);
                     if threads < 2 || payload.len() < MESH_ON_ITS_OWN_THREAD {
@@ -527,6 +587,7 @@ fn read_chunks<'scope, R: Read>(
     let roles = single(ROLE_TAG, roles)?;
     let metadata = single(METADATA_TAG, metadata)?;
     let volumes = single(VOLUME_TAG, volumes)?;
+    let programs = single(PROGRAM_TAG, programs)?;
 
     let scene = decode_scene(&scene, meshes).map_err(ReadFileError::Scene)?;
     let supports = match supports {
@@ -568,6 +629,12 @@ fn read_chunks<'scope, R: Read>(
         return Err(ReadFileError::VolumeConflict { model });
     }
     let metadata = metadata.map_or_else(Vec::new, |payload| decode_metadata(&payload, &scene));
+    let program_data = match programs {
+        None => Vec::new(),
+        Some(payload) => {
+            decode_program_data(&payload, &scene).map_err(ReadFileError::ProgramData)?
+        }
+    };
     Ok(BreadFile {
         scene,
         settings,
@@ -579,6 +646,8 @@ fn read_chunks<'scope, R: Read>(
         roles,
         metadata,
         volumes,
+        program_data,
+        other_chunks,
     })
 }
 

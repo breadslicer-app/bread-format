@@ -91,6 +91,16 @@ def file_json(bread) -> dict:
         ],
         "roles": [{"leaf": r.leaf, "role": r.role} for r in bread.roles],
         "metadata": [{"subject": m.node, "key": m.key, "value": meta_value(m)} for m in bread.metadata],
+        "program_data": [
+            {
+                "program": p.program,
+                "subject": p.node,
+                "version": p.version,
+                "document_size": len(p.document),
+                "document_sha256": hashlib.sha256(p.document).hexdigest(),
+            }
+            for p in bread.program_data
+        ],
         "volumes": [
             {
                 "model": v.model,

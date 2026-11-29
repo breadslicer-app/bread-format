@@ -7,7 +7,7 @@ use crate::app::{
     DecodeDocumentsError, EncodeDocumentsError, HOLLOWS_TAG, HOLLOWS_VERSION, HollowEntry,
     SETTINGS_TAG, SETTINGS_VERSION, SUPPORTS_TAG, SUPPORTS_VERSION, SupportEntry, encode_hollows,
 };
-use crate::container::{BreadReader, BreadWriter, ChunkTag};
+use crate::container::{BreadReader, BreadWriter, Chunk, ChunkTag};
 use crate::file::{
     BreadFile, ReadFileError, THUMBNAIL_TAG, THUMBNAIL_VERSION, WriteFileError, read_file,
     supported_version, write_file,
@@ -17,6 +17,9 @@ use crate::mesh_v2::{Connectivity, MeshCoding, VertexCoding, encode_mesh_v2_with
 use crate::metadata::{EncodeMetadataError, METADATA_TAG, METADATA_VERSION, MetadataEntry};
 use crate::preview::{
     DecodePreviewsError, SUPPORT_PREVIEW_TAG, SUPPORT_PREVIEW_VERSION, SupportPreview,
+};
+use crate::program::{
+    DecodeProgramDataError, EncodeProgramDataError, PROGRAM_TAG, PROGRAM_VERSION, ProgramEntry,
 };
 use crate::role::{
     DecodeRolesError, EncodeRolesError, ROLE_RAFT, ROLE_SUPPORTS, ROLE_TAG, ROLE_VERSION,
@@ -74,6 +77,29 @@ fn file() -> BreadFile {
         roles: vec![role(2, ROLE_SUPPORTS), role(4, ROLE_RAFT)],
         metadata: vec![MetadataEntry::text(None, "title", "Two wolves")],
         volumes: file_volumes(),
+        program_data: vec![
+            program("caliper", Some(1), "measured = true"),
+            program("nudl", None, "[print]"),
+            program("nudl", Some(3), "supports = \"tree\""),
+        ],
+        other_chunks: Vec::new(),
+    }
+}
+
+fn program(program: &str, node: Option<usize>, text: &str) -> ProgramEntry {
+    ProgramEntry {
+        program: program.into(),
+        node,
+        version: 1,
+        document: text.as_bytes().to_vec(),
+    }
+}
+
+fn chunk(tag: &[u8; 4], version: u16, payload: &[u8]) -> Chunk {
+    Chunk {
+        tag: ChunkTag(*tag),
+        version,
+        payload: payload.to_vec(),
     }
 }
 
@@ -154,6 +180,7 @@ fn chunks_come_in_order() {
             SETTINGS_TAG,
             SUPPORTS_TAG,
             HOLLOWS_TAG,
+            PROGRAM_TAG,
             SURFACE_TAG,
             ROLE_TAG,
             VOLUME_TAG,
@@ -192,6 +219,7 @@ fn supported_versions_are_the_ones_written() {
         (ROLE_TAG, ROLE_VERSION),
         (METADATA_TAG, METADATA_VERSION),
         (VOLUME_TAG, VOLUME_VERSION),
+        (PROGRAM_TAG, PROGRAM_VERSION),
     ] {
         assert_eq!(supported_version(tag), Some(version), "{tag}");
     }
@@ -200,16 +228,69 @@ fn supported_versions_are_the_ones_written() {
 }
 
 #[test]
-fn unknown_chunks_are_skipped() {
+fn unknown_chunks_are_carried_and_written_back_last() {
     let bytes = write(&file());
     let extended = rewrite(&bytes, |tag, version, payload| {
-        vec![
-            (ChunkTag(*b"NEW1"), 9, b"from a newer build".to_vec()),
-            (ChunkTag(*b"priv"), 1, b"a program's own data".to_vec()),
-            (tag, version, payload),
-        ]
+        if tag == SCENE_TAG {
+            vec![
+                (tag, version, payload),
+                (ChunkTag(*b"NEW1"), 9, b"from a newer build".to_vec()),
+                (ChunkTag(*b"priv"), 1, b"a program's own data".to_vec()),
+            ]
+        } else {
+            vec![(tag, version, payload)]
+        }
+    });
+    let back = read_file(extended.as_slice()).unwrap();
+    let carried = vec![
+        chunk(b"NEW1", 9, b"from a newer build"),
+        chunk(b"priv", 1, b"a program's own data"),
+    ];
+    assert_eq!(
+        back,
+        BreadFile {
+            other_chunks: carried.clone(),
+            ..file()
+        }
+    );
+    let written = write(&back);
+    let mut expected = tags(&bytes);
+    expected.extend([ChunkTag(*b"NEW1"), ChunkTag(*b"priv")]);
+    assert_eq!(tags(&written), expected);
+    assert_eq!(read_file(written.as_slice()).unwrap().other_chunks, carried);
+}
+
+#[test]
+fn a_chunk_whose_tag_no_writer_may_write_is_skipped() {
+    let bytes = write(&file());
+    let extended = rewrite(&bytes, |tag, version, payload| {
+        let mut chunks = vec![(tag, version, payload)];
+        if tag == SCENE_TAG {
+            for bad in [*b"1abc", *b"ab c", *b"\xffABC"] {
+                chunks.push((ChunkTag(bad), 1, b"junk".to_vec()));
+            }
+        }
+        chunks
     });
     assert_eq!(read_file(extended.as_slice()).unwrap(), file());
+}
+
+#[test]
+fn other_chunks_a_writer_must_not_write_are_refused() {
+    for tag in [*b"MESH", *b"PROG", *b"1abc", *b"ab c"] {
+        let file = BreadFile {
+            other_chunks: vec![chunk(&tag, 1, b"")],
+            ..file()
+        };
+        assert!(
+            matches!(
+                write_file(&file, Vec::new()),
+                Err(WriteFileError::OtherChunk { tag: t }) if t == ChunkTag(tag)
+            ),
+            "{}",
+            ChunkTag(tag)
+        );
+    }
 }
 
 #[test]
@@ -226,6 +307,7 @@ fn a_newer_version_or_version_0_is_refused() {
         (SURFACE_TAG, SURFACE_VERSION),
         (ROLE_TAG, ROLE_VERSION),
         (METADATA_TAG, METADATA_VERSION),
+        (PROGRAM_TAG, PROGRAM_VERSION),
     ] {
         for bad in [0, supported + 1] {
             let changed = rewrite(&bytes, |t, version, payload| {
@@ -839,5 +921,71 @@ fn a_damaged_volume_chunk_is_refused() {
     assert!(matches!(
         read_file(bytes.as_slice()),
         Err(ReadFileError::Volumes(DecodeVolumesError::Malformed))
+    ));
+}
+
+#[test]
+fn a_reader_that_skips_the_program_data_sees_the_same_file() {
+    let file = file();
+    let back = read_file(without(&write(&file), PROGRAM_TAG).as_slice()).unwrap();
+    assert_eq!(
+        back,
+        BreadFile {
+            program_data: Vec::new(),
+            ..file
+        }
+    );
+}
+
+#[test]
+fn program_data_a_writer_must_not_write_is_refused() {
+    let mut file = file();
+    file.program_data
+        .push(program("nudl", Some(9), "a node that is not there"));
+    assert!(matches!(
+        write_file(&file, Vec::new()),
+        Err(WriteFileError::ProgramData(
+            EncodeProgramDataError::NoSuchNode { node: 9 }
+        ))
+    ));
+}
+
+#[test]
+fn program_data_that_names_no_node_is_refused() {
+    let file = file();
+    let other = BreadFile {
+        program_data: vec![program("nudl", Some(0), "")],
+        ..file.clone()
+    };
+    let payload = rewrite(&write(&other), |tag, version, payload| {
+        if tag == PROGRAM_TAG {
+            let mut payload = payload;
+            // The subject follows the count and the name: 4 + 4 + 4 bytes.
+            payload[12..16].copy_from_slice(&9u32.to_le_bytes());
+            vec![(tag, version, payload)]
+        } else {
+            vec![(tag, version, payload)]
+        }
+    });
+    assert!(matches!(
+        read_file(payload.as_slice()),
+        Err(ReadFileError::ProgramData(
+            DecodeProgramDataError::NoSuchNode
+        ))
+    ));
+}
+
+#[test]
+fn two_program_data_chunks_are_refused() {
+    let bytes = rewrite(&write(&file()), |tag, version, payload| {
+        let copies = if tag == PROGRAM_TAG { 2 } else { 1 };
+        vec![(tag, version, payload); copies]
+    });
+    assert!(matches!(
+        read_file(bytes.as_slice()),
+        Err(ReadFileError::ChunkCount {
+            tag: PROGRAM_TAG,
+            count: 2
+        })
     ));
 }

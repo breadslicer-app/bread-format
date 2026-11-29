@@ -21,8 +21,9 @@
 //! that do not rebuild them, [`surface`] the paint on the faces of models, and
 //! [`role`] which leaves are supports or a raft rather than models.
 //! [`metadata`] says who made a file and how it may be used, and gives its
-//! parts lasting ids. [`volume`] keeps the volumes that act on a model without
-//! printing: support enforcers and blockers, modifiers and negative volumes.
+//! parts lasting ids, and [`program`] keeps each program's own documents.
+//! [`volume`] keeps the volumes that act on a model without printing: support
+//! enforcers and blockers, modifiers and negative volumes.
 //! [`stl`] reads STL files into meshes, to be written as `.bread`.
 
 pub mod app;
@@ -35,6 +36,7 @@ mod meta;
 pub mod metadata;
 mod parallel;
 pub mod preview;
+pub mod program;
 pub mod role;
 pub mod scene;
 pub mod stl;
@@ -55,6 +57,8 @@ mod tests_mesh_v2;
 mod tests_metadata;
 #[cfg(test)]
 mod tests_preview;
+#[cfg(test)]
+mod tests_program;
 #[cfg(test)]
 mod tests_role;
 #[cfg(test)]
@@ -90,6 +94,10 @@ pub use metadata::{
 pub use preview::{
     DecodePreviewsError, EncodePreviewsError, SUPPORT_PREVIEW_TAG, SUPPORT_PREVIEW_VERSION,
     SupportPreview, decode_previews, encode_previews,
+};
+pub use program::{
+    DecodeProgramDataError, EncodeProgramDataError, PROGRAM_TAG, PROGRAM_VERSION, ProgramEntry,
+    decode_program_data, encode_program_data,
 };
 pub use role::{
     DecodeRolesError, EncodeRolesError, ROLE_RAFT, ROLE_SUPPORTS, ROLE_TAG, ROLE_VERSION,

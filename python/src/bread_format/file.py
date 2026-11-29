@@ -12,6 +12,7 @@ from .container import RawChunk, decompress, split_chunks
 from .errors import BreadError, Malformed, NoSuchVertex
 from .mesh import Mesh, read_mesh
 from .metadata import MetaEntry, read_metadata
+from .program import ProgramEntry, read_program_data
 from .scene import Scene, read_scene
 from .slicer import (
     Entry,
@@ -37,6 +38,7 @@ VERSIONS = {
     b"SURF": (1,),
     b"ROLE": (1,),
     b"META": (1,),
+    b"PROG": (1,),
     b"VOLM": (1,),
 }
 
@@ -52,9 +54,10 @@ class BreadFile:
     THMB payload, a PNG; each is None when the file has none. ``supports``
     and ``hollows`` are the SUPP and HOLW entries, ``support_previews`` maps
     each support leaf with a preview to its mesh, ``surface`` holds the SURF
-    entries, ``roles`` the ROLE entries: the leaves that are not models, and
-    ``metadata`` the META entries a reader keeps, and ``volumes`` the VOLM
-    entries: meshes that act on a model without printing."""
+    entries, ``roles`` the ROLE entries: the leaves that are not models,
+    ``metadata`` the META entries a reader keeps, ``program_data`` the PROG
+    entries: each program's own documents, and ``volumes`` the VOLM entries:
+    meshes that act on a model without printing."""
 
     scene: Scene
     meshes: list[Mesh]
@@ -66,6 +69,7 @@ class BreadFile:
     surface: list[Paint]
     roles: list[Role]
     metadata: list[MetaEntry]
+    program_data: list[ProgramEntry]
     volumes: list[Volume]
 
     def placements(self):
@@ -155,12 +159,19 @@ def read_file(data: bytes) -> BreadFile:
 
     metadata = read_metadata(payload(c), len(scene.nodes)) if (c := one(b"META")) else []
 
+    program_data: list[ProgramEntry] = []
+    if c := one(b"PROG"):
+        program_data = _guard("PROG", read_program_data, payload(c), len(scene.nodes))
+
     volumes: list[Volume] = []
     if c := one(b"VOLM"):
         volumes = _guard("VOLM", read_volumes, payload(c))
         _check_volumes(scene, len(meshes), volumes, supports, hollows, roles)
 
-    return BreadFile(scene, meshes, settings, thumbnail, supports, hollows, previews, surface, roles, metadata, volumes)
+    return BreadFile(
+        scene, meshes, settings, thumbnail, supports, hollows, previews, surface, roles, metadata, program_data,
+        volumes,
+    )
 
 
 def _guard(tag: str, read, *args):

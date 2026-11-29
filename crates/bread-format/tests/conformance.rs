@@ -26,11 +26,11 @@ use std::path::{Path, PathBuf};
 use bread_format::{
     BreadFile, BreadReader, BreadWriter, ChunkTag, Connectivity, DecodeMeshError, DecodeSceneError,
     HollowEntry, MESH_TAG, METADATA_TAG, Mesh, MeshCoding, Meta, MetadataEntry, Node, NodeKind,
-    ROLE_RAFT, ROLE_SUPPORTS, ROLE_TAG, ReadBreadError, ReadFileError, RoleEntry, SCENE_TAG,
-    SUPPORT_PREVIEW_TAG, Scene, SupportEntry, SupportPreview, SurfaceEntry, THUMBNAIL_TAG,
-    Transform, VOLUME_MODIFIER, VOLUME_NEGATIVE, VOLUME_SUPPORT_BLOCKER, VOLUME_SUPPORT_ENFORCER,
-    VOLUME_TAG, VOLUME_UNCUT, VertexCoding, VolumeEntry, encode_mesh, encode_mesh_v2_with,
-    read_file, write_file,
+    PROGRAM_TAG, ProgramEntry, ROLE_RAFT, ROLE_SUPPORTS, ROLE_TAG, ReadBreadError, ReadFileError,
+    RoleEntry, SCENE_TAG, SUPPORT_PREVIEW_TAG, Scene, SupportEntry, SupportPreview, SurfaceEntry,
+    THUMBNAIL_TAG, Transform, VOLUME_MODIFIER, VOLUME_NEGATIVE, VOLUME_SUPPORT_BLOCKER,
+    VOLUME_SUPPORT_ENFORCER, VOLUME_TAG, VOLUME_UNCUT, VertexCoding, VolumeEntry, encode_mesh,
+    encode_mesh_v2_with, read_file, write_file,
 };
 use sha2::{Digest, Sha256, Sha384};
 
@@ -193,6 +193,15 @@ const CASES: &[Case] = &[
                       one: a reader reads a malformed payload as no metadata at all.",
         file: triangle,
         skipped: &[(METADATA_TAG, 1, METADATA_MALFORMED)],
+        meshes: Writing::Auto,
+    },
+    Case {
+        name: "program-data",
+        description: "Two parts in a group, with program data: two documents of one program, \
+                      about the whole file and about the group, and one of another program, \
+                      about a part.",
+        file: program_data,
+        skipped: &[],
         meshes: Writing::Auto,
     },
     Case {
@@ -447,6 +456,23 @@ fn two_parts() -> BreadFile {
     }
 }
 
+fn program_data() -> BreadFile {
+    let entry = |program: &str, node, version, document: &str| ProgramEntry {
+        program: program.into(),
+        node,
+        version,
+        document: document.as_bytes().to_vec(),
+    };
+    BreadFile {
+        program_data: vec![
+            entry("example-measurer", Some(1), 1, "lid_thickness_mm = 1.5\n"),
+            entry("example-slicer", None, 1, "layer_height_mm = 0.2\n"),
+            entry("example-slicer", Some(2), 3, "supports = \"tree\"\n"),
+        ],
+        ..two_parts()
+    }
+}
+
 fn shared_mesh() -> BreadFile {
     let shared = |name, transform| Node {
         meta: named(name),
@@ -506,10 +532,7 @@ fn slicer_data() -> BreadFile {
         }],
         thumbnail: None,
         support_previews: Vec::new(),
-        surface: Vec::new(),
-        roles: Vec::new(),
-        metadata: Vec::new(),
-        volumes: Vec::new(),
+        ..BreadFile::default()
     }
 }
 
@@ -1060,6 +1083,15 @@ fn describe(description: &str, file: &BreadFile) -> String {
             ("document_sha256", sha256(entry.document.iter().copied())),
         ])
     });
+    let program_data = file.program_data.iter().map(|entry| {
+        Json::Object(vec![
+            ("program", Json::text(&entry.program)),
+            ("subject", Json::or_null(entry.node, Json::index)),
+            ("version", Json::int(entry.version)),
+            ("document_size", Json::index(entry.document.len())),
+            ("document_sha256", sha256(entry.document.iter().copied())),
+        ])
+    });
     let json = Json::Object(vec![
         ("description", Json::text(description)),
         ("meta", meta(scene.meta.as_ref())),
@@ -1079,6 +1111,7 @@ fn describe(description: &str, file: &BreadFile) -> String {
         ("surface", Json::List(surface.collect())),
         ("roles", Json::List(roles.collect())),
         ("metadata", Json::List(metadata.collect())),
+        ("program_data", Json::List(program_data.collect())),
         ("volumes", Json::List(volumes.collect())),
     ]);
     let mut out = String::new();
@@ -1157,7 +1190,20 @@ fn generate(case: &Case) -> (Vec<u8>, String) {
     let bytes = write_file(&file, Vec::new()).expect("the case writes");
     let bytes = with_meshes(bytes, &file, case.meshes);
     let bytes = with_skipped(bytes, case.skipped);
-    let back = read_file(bytes.as_slice()).expect("the case reads");
+    let mut back = read_file(bytes.as_slice()).expect("the case reads");
+    // The crate carries the chunks it does not know: the skipped ones of
+    // tags it does not read come back as they were written.
+    let carried: Vec<(ChunkTag, u16, Vec<u8>)> = std::mem::take(&mut back.other_chunks)
+        .into_iter()
+        .map(|chunk| (chunk.tag, chunk.version, chunk.payload))
+        .collect();
+    let unknown: Vec<(ChunkTag, u16, Vec<u8>)> = case
+        .skipped
+        .iter()
+        .filter(|&&(tag, _, _)| bread_format::supported_version(tag).is_none())
+        .map(|&(tag, version, payload)| (tag, version, payload.to_vec()))
+        .collect();
+    assert!(carried == unknown, "{} carries other chunks", case.name);
     assert!(back == file, "{} does not come back the same", case.name);
     let json = describe(case.description, &back);
     (bytes, json)
@@ -1425,6 +1471,29 @@ const INVALID: &[Invalid] = &[
         reason: "malformed",
         chunk: Some(ROLE_TAG),
         bytes: role_on_a_model,
+    },
+    Invalid {
+        name: "program-no-such-node",
+        description: "The program data file with an entry about node 3, which the scene does \
+                      not have.",
+        reason: "malformed",
+        chunk: Some(PROGRAM_TAG),
+        bytes: program_no_such_node,
+    },
+    Invalid {
+        name: "program-same-subject",
+        description: "The program data file with two entries of one program about the group.",
+        reason: "malformed",
+        chunk: Some(PROGRAM_TAG),
+        bytes: program_same_subject,
+    },
+    Invalid {
+        name: "program-bad-name",
+        description: "The program data file with an entry whose program name starts with an \
+                      uppercase letter.",
+        reason: "malformed",
+        chunk: Some(PROGRAM_TAG),
+        bytes: program_bad_name,
     },
     Invalid {
         name: "volume-no-such-model",
@@ -1886,6 +1955,48 @@ fn roles_with(entries: &[(u32, u8)]) -> Vec<u8> {
     file_of(&chunks)
 }
 
+/// The program data file with its program data chunk replaced by `entries`:
+/// a program name, a subject, a document version and a document each.
+fn program_data_with(entries: &[(&str, u32, u32, &str)]) -> Vec<u8> {
+    let bytes = write_file(&program_data(), Vec::new()).expect("the program data case writes");
+    let mut reader = BreadReader::new(bytes.as_slice()).expect("the header reads");
+    let mut chunks = Vec::new();
+    while let Some(chunk) = reader.next_chunk().expect("the chunk reads") {
+        let mut payload = chunk.payload;
+        if chunk.tag == PROGRAM_TAG {
+            payload = (entries.len() as u32).to_le_bytes().to_vec();
+            for &(program, subject, version, document) in entries {
+                payload.extend((program.len() as u32).to_le_bytes());
+                payload.extend(program.as_bytes());
+                payload.extend(subject.to_le_bytes());
+                payload.extend(version.to_le_bytes());
+                payload.extend((document.len() as u32).to_le_bytes());
+                payload.extend(document.as_bytes());
+            }
+        }
+        chunks.push((chunk.tag, chunk.version, payload));
+    }
+    file_of(&chunks)
+}
+
+fn program_no_such_node() -> Vec<u8> {
+    program_data_with(&[
+        ("example-slicer", u32::MAX, 1, "layer_height_mm = 0.2\n"),
+        ("example-slicer", 3, 1, "supports = false\n"),
+    ])
+}
+
+fn program_same_subject() -> Vec<u8> {
+    program_data_with(&[
+        ("example-slicer", 2, 1, "supports = \"tree\"\n"),
+        ("example-slicer", 2, 1, "supports = false\n"),
+    ])
+}
+
+fn program_bad_name() -> Vec<u8> {
+    program_data_with(&[("Example-slicer", u32::MAX, 1, "layer_height_mm = 0.2\n")])
+}
+
 fn two_metadata_chunks() -> Vec<u8> {
     let bytes = write_file(&metadata(), Vec::new()).expect("the metadata case writes");
     let mut reader = BreadReader::new(bytes.as_slice()).expect("the header reads");
@@ -2027,6 +2138,7 @@ fn reason(err: &ReadFileError) -> (&'static str, Option<ChunkTag>) {
         ReadFileError::Volumes(_) | ReadFileError::VolumeConflict { .. } => {
             ("malformed", Some(VOLUME_TAG))
         }
+        ReadFileError::ProgramData(_) => ("malformed", Some(PROGRAM_TAG)),
         other => panic!("no conformance file expects this error: {other}"),
     }
 }
