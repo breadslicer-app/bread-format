@@ -6,11 +6,11 @@ since `spec-v3`. Files valid by
 version 1 open in every later release. Before the freeze, a release could read files of an older release differently,
 and each release said how.
 
-## 0.6.0 (2026-11-29)
+## 0.6.0 (2026-12-01)
 
 Version 3 of the format adds chunks and a paint document to version 2, so that several programs,
-such as a resin slicer, a filament slicer and a measuring tool, can share one file. Files valid by
-version 2 open and are written as in 0.5.0.
+such as a resin slicer, a filament slicer and a measuring tool, can share one file, and no program
+changes another's data. Files valid by version 2 open as in 0.5.0.
 
 - **Program data** (`PROG`, `SPEC.md` section 13): each program's own settings and documents, about
   the whole file or one node. `BreadFile::program_data` lists `ProgramEntry` values: the program's
@@ -20,8 +20,9 @@ version 2 open and are written as in 0.5.0.
   rules. New conformance files: `valid/program-data` and three in `invalid/` named `program-*`.
 - **Chunks this build does not know** are now kept: `BreadFile::other_chunks` holds them, official
   or private, as they were read, and `write_file` writes them back last, so a program that edits a
-  file does not drop another program's data. A program that changes the scene should clear them,
-  since they may name nodes or meshes by an old index. `write_file` refuses one whose tag this build
+  file does not drop another program's data. A program keeps them, and may clear them only when it
+  removes or renumbers nodes or meshes, since they may name them by an old index (`SPEC.md`
+  section 7.4). `write_file` refuses one whose tag this build
   writes itself, or that is not a tag.
 - **Surface paint that splits triangles** (`SPEC.md` section 10): document version 2 holds, for
   each painted triangle, a tree that splits it into pieces, each with its own value, the layout the
@@ -37,11 +38,45 @@ version 2 open and are written as in 0.5.0.
 - **A new dependency**, `sha2`, for the fingerprint, behind the feature `fingerprint`, on by
   default. Without it, `mesh_fingerprint` and `SurfaceEntry::paint` are left out; reading and
   writing documents still work.
+- `SPEC.md`, section 7.4, several programs, one file: what is shared and what belongs to one
+  program. The scene, the meshes that leaves show, the metadata, the roles and the thumbnail are
+  shared. The application chunks and the support preview belong to Breadslicer, each program data
+  entry to its program, each surface paint and volume entry to the program it names, a mesh no
+  leaf shows to the owner of the entry that names it, and a private chunk to its writer. A program
+  that writes a file back MUST NOT change or drop data it does not own, except the entries about a
+  node it removes, and indices it updates; it may drop a chunk it does not know only when it
+  removes or renumbers nodes or meshes. A program that only repairs meshes changes only the meshes
+  that leaves show, and may redraw the thumbnail. Data that depends on a mesh's shape should keep
+  the mesh's fingerprint, so that its owner can tell when the mesh changed. Before, a program could
+  drop the chunks it did not know, and only should keep other programs' entries in `PROG`; sections
+  7.2, 9.2, 10.2, 13.2 and 14.2 now point to 7.4.
+- **A check that a program changed only its own data** (`SPEC.md` section 7.4, the module
+  `ownership`): `check_edit(original, edited, editor)` compares the file as it was read with the
+  file about to be written, and returns every `Violation`: data another program owns that was
+  changed, dropped or added, or for `Editor::MeshRepair` anything but the vertices and triangles
+  of the meshes leaves show, and the thumbnail. `check_edit_remapped` takes a `Remap`, where each
+  node and mesh went, for an edit that removes or reorders them: entries about a removed node may
+  go, and an entry must name its part's new index. `BREADSLICER` names the program that owns the
+  application chunks and the support preview. Paint read from surface chunk version 1 belongs to
+  no program. The `bread` command line gets `bread check-edit <original> <edited> --as <program>`
+  or `--mesh-repair`. New conformance files: `conformance/edits/`, 13 edits of one file, each with
+  who made it, whether section 7.4 allows it, and the rule it breaks.
+- **Paint and volumes name their programs** (`SPEC.md` sections 10 and 14): no program changes
+  another program's paint or volumes. The surface paint chunk is now version 2: each entry starts
+  with the name of its program, by the rules of a program name in `PROG`, and two programs may
+  paint the same leaf with the same kind. `SurfaceEntry::program` is that name, or `None` for an
+  entry read from chunk version 1, which is still read (`decode_surface_v1`); `write_file`
+  refuses an entry without one. In the volume chunk, `VolumeEntry::generator` becomes
+  `VolumeEntry::program`, never empty. The reader refuses a program name that breaks the rules,
+  and two paint entries of one program with the same leaf and kind. `is_program_name` checks a
+  name. New conformance files: `valid/surface-programs`, and `invalid/surface-bad-name`,
+  `invalid/surface-same-entry` and `invalid/volume-bad-name`; `valid/surface-paint` keeps its
+  chunk at version 1.
 - **Volumes** (`VOLM`, `SPEC.md` section 14): meshes that belong to a model and act on it without
   printing. `BreadFile::volumes` lists `VolumeEntry` values: the model's leaf, a kind
   (`VOLUME_SUPPORT_ENFORCER`, `VOLUME_SUPPORT_BLOCKER`, `VOLUME_MODIFIER`, `VOLUME_NEGATIVE`, and
   `VOLUME_UNCUT`, the model before its negative volumes were cut), a mesh no leaf shows, a name,
-  a transform into the model leaf's own space, and a generator's document, such as a modifier's
+  a transform into the model leaf's own space, and the document of the program it belongs to, such as a modifier's
   settings. The model's leaf shows a cut model already cut, so a reader that skips the chunk
   prints the right shape. The reader refuses a volume that belongs to no leaf, to a support leaf
   or to a raft, a volume a leaf shows, a moved uncut model, negative volumes without exactly one
@@ -54,6 +89,7 @@ version 2 open and are written as in 0.5.0.
   chunk rather than in a private chunk. A recommendation: nothing changes in the layout.
 - `BreadFile` has three new fields, `program_data`, `volumes` and `other_chunks`: code that builds
   one field by field adds them as `Vec::new()`, or ends with `..BreadFile::default()`.
+  `SurfaceEntry` has a new field, `program`, which `write_file` needs.
 
 ## 0.5.0 (2026-11-21)
 

@@ -1,0 +1,41 @@
+# Announces published releases and public issue updates on the Discord server (PRODUCT below).
+# Secrets: BREADNEWS (releases) and (optional) BREADISSUES (issues), passed to the script as
+# DISCORD_WEBHOOK_RELEASES and DISCORD_WEBHOOK_ISSUES; without them nothing is
+# posted and the run does not fail. Drafts are never announced; pre-releases (such as v0.6.0-rc.1)
+# are, marked as release candidates (PRERELEASES and PRERELEASE_* below).
+# The format has no installer, so a release is announced with a link to its notes and no download.
+# Manual run: re-announce the latest release or pre-release, or post a connection test to the issues channel.
+name: Discord
+on:
+  release:
+    types: [published]
+  issues:
+    types: [opened, closed, reopened]
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to post
+        type: choice
+        options: [latest-release, latest-prerelease, test-issues]
+        default: latest-release
+permissions:
+  contents: read
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+      - name: Post to Discord
+        env:
+          DISCORD_WEBHOOK_RELEASES: ${{ secrets.BREADNEWS }}
+          DISCORD_WEBHOOK_ISSUES: ${{ secrets.BREADISSUES }}
+          GITHUB_TOKEN: ${{ github.token }}
+          WHAT: ${{ inputs.what }}
+          PRODUCT: bread-format
+          PRERELEASES: '1'
+          PRERELEASE_LABEL: Release candidate (pre-release)
+          PRERELEASE_FOOTER: Not final. For your own projects, depend on the latest release.
+        run: python3 .github/scripts/discord_notify.py

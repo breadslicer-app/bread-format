@@ -22,11 +22,11 @@ what it reads matches the JSON.
 | `hollows` | the `HOLW` entries, in order (below) |
 | `thumbnail` | the `THMB` payload, a PNG: `null` when there is none, or its `size` in bytes and its `sha256` |
 | `support_previews` | the `SPRV` previews, in order: each has `leaf`, the support leaf's node index, and `mesh`, as for the meshes |
-| `surface` | the `SURF` entries, in order: each has `leaf`, `kind`, the document `version`, the document's `document_size` and `document_sha256`, and `paint` (below) |
+| `surface` | the `SURF` entries, in order: each has `program`, the program's name, or `null` in a chunk of version 1, `leaf`, `kind`, the document `version`, the document's `document_size` and `document_sha256`, and `paint` (below) |
 | `roles` | the `ROLE` entries, in order: each has `leaf`, the node index, and `role`, `1` supports or `2` a raft |
 | `metadata` | the `META` entries a reader keeps, in order: each has `subject`, the node index or `null` for the whole file, `key`, and `value`: the text for a registered text key, the UUID as lowercase hex grouped 8-4-4-4-12 for `uuid`, and for a program's own key its `size` and `sha256` |
 | `program_data` | the `PROG` entries, in order: each has `program`, the program's name, `subject`, the node index or `null` for the whole file, the document `version`, and the document's `document_size` and `document_sha256` |
-| `volumes` | the `VOLM` entries, in order: each has `model`, the model leaf's node index, `kind`, `mesh`, the mesh index, `name`, a string or `null`, and `transform`, as for the nodes; then the `generator` name, its document `version`, and the document's `document_size` and `document_sha256` |
+| `volumes` | the `VOLM` entries, in order: each has `model`, the model leaf's node index, `kind`, `mesh`, the mesh index, `name`, a string or `null`, and `transform`, as for the nodes; then the `program` name, its document `version`, and the document's `document_size` and `document_sha256` |
 
 Each mesh:
 
@@ -83,12 +83,31 @@ that it gives the expected one:
 | `crc` | stored bytes that do not match their CRC | [4.3](../SPEC.md#43-stored-bytes-and-checksum) |
 | `bad-payload` | stored bytes that are not exactly one valid frame, or that do not decompress to exactly the raw length | [4.4](../SPEC.md#44-reading-a-file) |
 | `chunk-count` | more or fewer chunks of a tag than the format allows, such as two scene chunks | [7.1](../SPEC.md#71-official-chunks) |
-| `malformed` | a payload that is malformed: cut short, padded, a value the format does not allow, a count larger than the bytes left can hold, or a chunk that names something that does not exist or breaks a rule about what it names | [3.3](../SPEC.md#33-malformed-payloads), [5.3](../SPEC.md#53-what-a-reader-checks), [6](../SPEC.md#6-mesh-mesh), [7.3](../SPEC.md#73-application-chunks), [9.2](../SPEC.md#92-reading-it), [10.2](../SPEC.md#102-reading-it), [11.2](../SPEC.md#112-reading-it), [13.2](../SPEC.md#132-reading-it) |
+| `malformed` | a payload that is malformed: cut short, padded, a value the format does not allow, a count larger than the bytes left can hold, or a chunk that names something that does not exist or breaks a rule about what it names | [3.3](../SPEC.md#33-malformed-payloads), [5.3](../SPEC.md#53-what-a-reader-checks), [6](../SPEC.md#6-mesh-mesh), [7.3](../SPEC.md#73-application-chunks), [9.2](../SPEC.md#92-reading-it), [10.2](../SPEC.md#102-reading-it), [11.2](../SPEC.md#112-reading-it), [13.2](../SPEC.md#132-reading-it), [14.2](../SPEC.md#142-reading-it) |
 | `no-such-vertex` | a triangle that names a vertex its mesh does not have | [6.4](../SPEC.md#64-triangles) |
 
 Some files hold a length or a count far larger than what backs it. A reader that allocates for it
 before checking it, as [4.5](../SPEC.md#45-size-limits) forbids, runs out of memory on them
 instead of refusing them.
+
+## Edits
+
+Every folder in [`edits/`](edits) is an edit of a file, for testing a program, or a check, against
+the rules of [7.4](../SPEC.md#74-several-programs-one-file): which program may change what. Each
+holds `original.bread`, a valid file; `edited.bread`, the same file after one program's edit, also
+valid; and `case.json`:
+
+| Field | Meaning |
+|---|---|
+| `description` | what the edit does, in a sentence |
+| `editor` | who made it: `{ "program": "<name>" }` for a program, or `{ "mesh_repair": true }` for a program that only repairs meshes |
+| `allowed` | whether 7.4 allows the edit |
+| `rule` | the rule the edit breaks, in plain words, or `null` when it is allowed |
+
+Every edit keeps each node and mesh at its index. All the originals are one file: a hollowed model
+with supports, paint of Breadslicer and of nudl, a support enforcer and settings of nudl, a
+thumbnail, and a private chunk. A check passes an edit when it allows exactly the edits whose
+`allowed` is `true`; `bread check-edit` is one such check.
 
 ## Making the files again
 
@@ -100,4 +119,8 @@ again with:
 
 ```text
 cargo test -p bread-format --test conformance -- --ignored
+cargo test -p bread-format --test conformance_edits -- --ignored
 ```
+
+The edits are made by the cases in
+[`crates/bread-format/tests/conformance_edits.rs`](../crates/bread-format/tests/conformance_edits.rs).

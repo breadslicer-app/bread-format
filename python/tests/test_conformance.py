@@ -56,9 +56,9 @@ def blob(data):
     return None if data is None else {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
-def document(entry):
+def document(entry, key="generator"):
     return {
-        "generator": entry.generator,
+        key: getattr(entry, key),
         "version": entry.version,
         "document_size": len(entry.document),
         "document_sha256": hashlib.sha256(entry.document).hexdigest(),
@@ -81,6 +81,7 @@ def file_json(bread) -> dict:
         "support_previews": [{"leaf": leaf, "mesh": mesh_json(m)} for leaf, m in bread.support_previews.items()],
         "surface": [
             {
+                "program": p.program,
                 "leaf": p.leaf,
                 "kind": p.kind,
                 "version": p.version,
@@ -109,7 +110,7 @@ def file_json(bread) -> dict:
                 "mesh": v.mesh,
                 "name": v.name,
                 "transform": transform_json(v.transform),
-                **document(v),
+                **document(v, "program"),
             }
             for v in bread.volumes
         ],

@@ -214,3 +214,53 @@ fn counts_are_grouped() {
     assert_eq!(grouped(1000), "1,000");
     assert_eq!(grouped(1_234_567), "1,234,567");
 }
+
+#[test]
+fn an_edit_is_checked_against_its_program() {
+    use bread_format::{Editor, ProgramEntry, write_file};
+
+    use super::check_edit;
+
+    let mut original = BreadFile {
+        scene: Scene {
+            meshes: vec![triangle()],
+            nodes: vec![Node {
+                meta: None,
+                transform: None,
+                kind: NodeKind::Leaf { mesh: 0 },
+            }],
+            roots: vec![0],
+            ..Scene::default()
+        },
+        ..BreadFile::default()
+    };
+    original.program_data.push(ProgramEntry {
+        program: "nudl".into(),
+        node: None,
+        version: 1,
+        document: b"[print]".to_vec(),
+    });
+    let mut edited = original.clone();
+    edited.program_data[0].document = b"[print] fast".to_vec();
+    let (original, edited) = (
+        write_file(&original, Vec::new()).unwrap(),
+        write_file(&edited, Vec::new()).unwrap(),
+    );
+    assert_eq!(
+        check_edit(&original, &edited, Editor::Program("nudl")),
+        Ok(Vec::new())
+    );
+    assert_eq!(
+        check_edit(&original, &edited, Editor::Program("caliper")),
+        Ok(vec![
+            "the program data about the whole file, which belongs to nudl, was changed".into()
+        ])
+    );
+    assert_eq!(
+        check_edit(&original, &edited, Editor::MeshRepair)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(check_edit(b"not a file", &edited, Editor::MeshRepair).is_err());
+}

@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-//! `bread`: converts STL to `.bread` and back, and looks inside `.bread`
-//! files. Run `bread --help` for how.
+//! `bread`: converts STL to `.bread` and back, looks inside `.bread` files,
+//! and checks an edit of one. Run `bread --help` for how.
 
 use std::ffi::OsString;
 use std::fs;
@@ -12,8 +12,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use bread_cli::{Error, StlFile, check, from_stl, grouped, info, to_stl};
-use bread_format::read_file;
+use bread_cli::{Error, StlFile, check, check_edit, from_stl, grouped, info, to_stl};
+use bread_format::{Editor, is_program_name, read_file};
 
 const HELP: &str = "\
 bread: converts STL to .bread and back, and looks inside .bread files.
@@ -27,16 +27,26 @@ Usage:
                                       everything a .bread file shows, as one STL
   bread info <file.bread>...          what a .bread file holds
   bread check <file.bread>...         whether a .bread file reads, and if not, why
+  bread check-edit <original.bread> <edited.bread> (--as <program> | --mesh-repair)
+                                      whether the edit changed only what the program
+                                      may change (SPEC.md, 7.4): exits 0 if so, and
+                                      otherwise 1, with one violation per line
 
 Options:
   -o, --output <path>   where to write; by default, next to the first file
   --name <name>         a name for the scene (from-stl)
+  --as <program>        the program that made the edit, such as nudl (check-edit)
+  --mesh-repair         the edit is a mesh repair (check-edit)
   -f, --force           write over a file that is already there
   -h, --help            this help
   -V, --version         the version
 
 Every conversion to .bread is read back and checked before it is written:
 each mesh as read from its STL, and each corner of a binary STL, bit for bit.
+
+check-edit expects every node and mesh to keep its index. A program that
+removes or reorders nodes or meshes checks its edits with the crate instead,
+telling it where each one went (bread_format::check_edit_remapped).
 ";
 
 /// What went wrong: the arguments, or the work.
@@ -57,10 +67,12 @@ struct Args {
     files: Vec<PathBuf>,
     output: Option<PathBuf>,
     name: Option<String>,
+    program: Option<String>,
+    mesh_repair: bool,
     force: bool,
 }
 
-const COMMANDS: [&str; 4] = ["from-stl", "to-stl", "info", "check"];
+const COMMANDS: [&str; 5] = ["from-stl", "to-stl", "info", "check", "check-edit"];
 
 fn parse(raw: Vec<OsString>) -> Result<Args, Failure> {
     let mut args = Args::default();
@@ -85,6 +97,24 @@ fn parse(raw: Vec<OsString>) -> Result<Args, Failure> {
                         .into_string()
                         .map_err(|_| usage("the name is not valid Unicode"))?;
                     args.name = Some(name);
+                    continue;
+                }
+                Some("--as") => {
+                    let name = raw
+                        .next()
+                        .ok_or_else(|| usage("--as needs a program name"))?;
+                    let name = name
+                        .into_string()
+                        .ok()
+                        .filter(|name| is_program_name(name))
+                        .ok_or_else(|| {
+                            usage("--as needs a program name, such as nudl (SPEC.md, 13.1)")
+                        })?;
+                    args.program = Some(name);
+                    continue;
+                }
+                Some("--mesh-repair") => {
+                    args.mesh_repair = true;
                     continue;
                 }
                 Some("-f" | "--force") => {
@@ -146,6 +176,10 @@ fn run(args: &Args) -> Result<bool, Failure> {
     if args.name.is_some() && args.command.as_deref() != Some("from-stl") {
         return Err(usage("--name is for from-stl"));
     }
+    if (args.program.is_some() || args.mesh_repair) && args.command.as_deref() != Some("check-edit")
+    {
+        return Err(usage("--as and --mesh-repair are for check-edit"));
+    }
     match args.command.as_deref() {
         Some("from-stl") => {
             stl_to_bread(
@@ -183,6 +217,34 @@ fn run(args: &Args) -> Result<bool, Failure> {
                 }
             }
             Ok(all)
+        }
+        Some("check-edit") => {
+            let [original, edited] = args.files.as_slice() else {
+                return Err(usage(
+                    "check-edit takes the original file and the edited one",
+                ));
+            };
+            let editor = match (&args.program, args.mesh_repair) {
+                (Some(program), false) => Editor::Program(program),
+                (None, true) => Editor::MeshRepair,
+                _ => {
+                    return Err(usage(
+                        "check-edit needs one of --as <program> and --mesh-repair",
+                    ));
+                }
+            };
+            let violations = check_edit(&read(original)?, &read(edited)?, editor)?;
+            if violations.is_empty() {
+                println!(
+                    "allowed  {}: changes only what {} may change",
+                    edited.display(),
+                    args.program.as_deref().unwrap_or("a mesh repair"),
+                );
+            }
+            for violation in &violations {
+                println!("{violation}");
+            }
+            Ok(violations.is_empty())
         }
         _ => {
             if args.output.is_some() && args.files.len() > 1 {

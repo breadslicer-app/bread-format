@@ -1,7 +1,7 @@
 # bread
 
-A command-line program that converts STL to `.bread` and back, and looks inside `.bread` files,
-on the reference implementation in [`crates/bread-format`](../bread-format).
+A command-line program that converts STL to `.bread` and back, looks inside `.bread` files, and
+checks an edit of one, on the reference implementation in [`crates/bread-format`](../bread-format).
 
 ```
 bread model.stl                         # model.bread, next to it
@@ -10,6 +10,8 @@ bread from-stl a.stl b.stl -o kit.bread --name "A kit"
 bread to-stl kit.bread -o kit.stl
 bread info kit.bread
 bread check kit.bread other.bread
+bread check-edit kit.bread kit-edited.bread --as nudl
+bread check-edit kit.bread kit-repaired.bread --mesh-repair
 ```
 
 Given files alone, `bread` converts each by its extension and writes the result next to it, so on
@@ -28,6 +30,12 @@ that is already there unless told to with `--force`.
 - **`info`** lists a file's chunks, its meshes, the parts it shows and the slicer data it keeps.
 - **`check`** reads a file as every reader must, and says why it refuses it, if it does. It exits
   with 1 when a file is refused.
+- **`check-edit`** reads a file and an edit of it, and checks that the edit changed only what its
+  program may change ([SPEC 7.4](../../SPEC.md#74-several-programs-one-file)): `--as <program>`
+  for a program, such as `nudl`, or `--mesh-repair` for a program that only repairs meshes. It
+  exits with 1 and prints one violation per line when the edit breaks a rule. It expects every
+  node and mesh to keep its index: a program that removes or reorders them checks its edits with
+  the crate's `check_edit_remapped` instead.
 
 Exit codes: 0 when everything went well, 1 when a file failed, 2 for wrong arguments.
 

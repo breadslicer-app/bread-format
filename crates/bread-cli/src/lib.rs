@@ -5,13 +5,15 @@
 
 //! What the `bread` program does, apart from reading its arguments and its
 //! files: STL files made into one `.bread` file and checked corner by corner,
-//! a `.bread` file made into one STL, and what a `.bread` file holds.
+//! a `.bread` file made into one STL, what a `.bread` file holds, and whether
+//! an edit of one changed only what its program may change.
 
 use std::collections::HashMap;
 use std::fmt;
 
 use bread_format::{
-    BreadFile, BreadReader, Mesh, Meta, Node, NodeKind, Scene, read_file, read_stl, write_file,
+    BreadFile, BreadReader, Editor, Mesh, Meta, Node, NodeKind, Scene, read_file, read_stl,
+    write_file,
 };
 
 /// Why something could not be done, said for a person.
@@ -420,6 +422,24 @@ pub fn check(bytes: &[u8]) -> Result<String, Error> {
         grouped(placed.len()),
         if placed.len() == 1 { "" } else { "s" },
     ))
+}
+
+/// Reads a file and an edit of it, and checks that the edit changed only
+/// what `editor` may change (`SPEC.md`, section 7.4), with every node and
+/// mesh keeping its index: the violations, one sentence each, or none.
+pub fn check_edit(
+    original: &[u8],
+    edited: &[u8],
+    editor: Editor<'_>,
+) -> Result<Vec<String>, Error> {
+    let read = |bytes: &[u8], which: &str| {
+        read_file(bytes).map_err(|e| Error(format!("the {which} file does not read: {e}")))
+    };
+    let (original, edited) = (read(original, "original")?, read(edited, "edited")?);
+    Ok(match bread_format::check_edit(&original, &edited, editor) {
+        Ok(()) => Vec::new(),
+        Err(violations) => violations.iter().map(ToString::to_string).collect(),
+    })
 }
 
 #[cfg(test)]

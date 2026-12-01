@@ -26,6 +26,7 @@ pub(crate) fn volume(model: usize, kind: u8, mesh: usize) -> VolumeEntry {
         model,
         kind,
         mesh,
+        program: "nudl".into(),
         ..VolumeEntry::default()
     }
 }
@@ -48,7 +49,6 @@ pub(crate) fn volumes() -> Vec<VolumeEntry> {
         },
         volume(0, VOLUME_SUPPORT_BLOCKER, 4),
         VolumeEntry {
-            generator: "nudl".into(),
             version: 2,
             document: b"infill = 40".to_vec(),
             ..volume(1, VOLUME_MODIFIER, 3)
@@ -71,17 +71,46 @@ fn entries_come_back_identical() {
 }
 
 #[test]
-fn the_smallest_entry_takes_23_bytes() {
-    let payload = encode_volumes(&[volume(1, VOLUME_SUPPORT_BLOCKER, 3)], &volume_scene()).unwrap();
+fn the_smallest_entry_takes_24_bytes() {
+    let entry = VolumeEntry {
+        program: "n".into(),
+        ..volume(1, VOLUME_SUPPORT_BLOCKER, 3)
+    };
+    let payload = encode_volumes(&[entry], &volume_scene()).unwrap();
     let mut expected = u32s(&[1, 1]);
     expected.push(VOLUME_SUPPORT_BLOCKER);
     expected.extend(u32s(&[3]));
-    // No name, no transform, an empty generator name, version 0 and an empty
-    // document.
+    // No name, no transform, a program name of one byte, version 0 and an
+    // empty document.
     expected.extend([0, 0]);
-    expected.extend(u32s(&[0, 0, 0]));
+    expected.extend(u32s(&[1]));
+    expected.extend(b"n");
+    expected.extend(u32s(&[0, 0]));
     assert_eq!(payload, expected);
-    assert_eq!(payload.len(), 4 + 23);
+    assert_eq!(payload.len(), 4 + 24);
+}
+
+#[test]
+fn every_entry_names_a_program() {
+    let scene = volume_scene();
+    for program in ["", "Nudl", "1nudl", "nudl slicer", &"n".repeat(65)] {
+        let entry = VolumeEntry {
+            program: program.into(),
+            ..volume(1, VOLUME_SUPPORT_BLOCKER, 3)
+        };
+        assert_eq!(
+            encode_volumes(std::slice::from_ref(&entry), &scene),
+            Err(EncodeVolumesError::BadName {
+                program: program.into()
+            }),
+            "{program:?}"
+        );
+        assert_eq!(
+            decode_volumes(&by_hand(&[entry]), &scene),
+            Err(DecodeVolumesError::Malformed),
+            "{program:?}"
+        );
+    }
 }
 
 #[test]
@@ -89,7 +118,7 @@ fn a_named_moved_entry_with_a_document_is_laid_out_in_order() {
     let entry = VolumeEntry {
         name: Some("cut".into()),
         transform: turned(),
-        generator: "g".into(),
+        program: "g".into(),
         version: 7,
         document: vec![9, 8],
         ..volume(1, VOLUME_MODIFIER, 4)
@@ -227,11 +256,11 @@ fn a_damaged_payload_is_malformed() {
     let mut flag = payload.clone();
     flag[13] = 2;
     let not_utf8 = by_hand(&[VolumeEntry {
-        generator: String::new(),
+        program: String::new(),
         ..volume(1, VOLUME_MODIFIER, 3)
     }]);
     let mut not_utf8 = not_utf8;
-    // The generator's length, then a byte that is not UTF-8.
+    // The program name's length, then a byte that is not UTF-8.
     let at = not_utf8.len() - 12;
     not_utf8[at..at + 4].copy_from_slice(&1u32.to_le_bytes());
     not_utf8.insert(at + 4, 0xff);
@@ -279,8 +308,8 @@ pub(crate) fn by_hand(entries: &[VolumeEntry]) -> Vec<u8> {
                 }
             }
         }
-        out.extend(u32s(&[entry.generator.len() as u32]));
-        out.extend(entry.generator.as_bytes());
+        out.extend(u32s(&[entry.program.len() as u32]));
+        out.extend(entry.program.as_bytes());
         out.extend(u32s(&[entry.version, entry.document.len() as u32]));
         out.extend(&entry.document);
     }
