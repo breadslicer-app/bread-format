@@ -2,6 +2,13 @@
 
 Newest first.
 
+## 2026-12-01, saving a file another program made
+
+- `notes/implementers.md`: a program that saves a file another program made changes only its own
+  data (`SPEC.md` section 7.4), with `other_chunks`, `check_edit` and `bread check-edit`, and the
+  cases in `conformance/edits/` (#198). A program keeps data of its own in the program data chunk,
+  `PROG`; a private chunk is still allowed.
+
 ## 2026-12-01, published: crate 0.6.0, JavaScript package 0.2.0 and the Python package 0.2.0
 
 - `[project] crate_version` is 0.6.0, the specification's version 3, on crates.io since
