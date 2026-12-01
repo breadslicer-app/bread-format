@@ -109,7 +109,7 @@ pub use preview::{
 };
 pub use program::{
     DecodeProgramDataError, EncodeProgramDataError, PROGRAM_TAG, PROGRAM_VERSION, ProgramEntry,
-    decode_program_data, encode_program_data,
+    decode_program_data, encode_program_data, is_program_name,
 };
 pub use role::{
     DecodeRolesError, EncodeRolesError, ROLE_RAFT, ROLE_SUPPORTS, ROLE_TAG, ROLE_VERSION,
@@ -122,7 +122,7 @@ pub use scene::{
 pub use stl::{ReadStlError, read_stl};
 pub use surface::{
     DecodeSurfaceError, EncodeSurfaceError, SURFACE_TAG, SURFACE_VERSION, SurfaceEntry,
-    decode_surface, encode_surface,
+    decode_surface, decode_surface_v1, encode_surface,
 };
 pub use volume::{
     DecodeVolumesError, EncodeVolumesError, VOLUME_MODIFIER, VOLUME_NEGATIVE,

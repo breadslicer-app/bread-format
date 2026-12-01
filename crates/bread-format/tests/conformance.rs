@@ -28,7 +28,7 @@ use bread_format::{
     HollowEntry, MESH_TAG, METADATA_TAG, Mesh, MeshCoding, Meta, MetadataEntry, Node, NodeKind,
     PROGRAM_TAG, PaintDocument, PaintNode, PaintRun, PaintRuns, PaintTrees, PaintedTriangle,
     ProgramEntry, ROLE_RAFT, ROLE_SUPPORTS, ROLE_TAG, ReadBreadError, ReadFileError, RoleEntry,
-    SCENE_TAG, SUPPORT_PREVIEW_TAG, Scene, SupportEntry, SupportPreview, SurfaceEntry,
+    SCENE_TAG, SUPPORT_PREVIEW_TAG, SURFACE_TAG, Scene, SupportEntry, SupportPreview, SurfaceEntry,
     THUMBNAIL_TAG, Transform, VOLUME_MODIFIER, VOLUME_NEGATIVE, VOLUME_SUPPORT_BLOCKER,
     VOLUME_SUPPORT_ENFORCER, VOLUME_TAG, VOLUME_UNCUT, VertexCoding, VolumeEntry, encode_mesh,
     encode_mesh_v2_with, encode_paint, read_file, write_file,
@@ -47,12 +47,15 @@ struct Case {
 }
 
 /// How a case writes its meshes: as `write_file` does, as version 1, or as
-/// version 2 with given codings.
+/// version 2 with given codings. `SurfaceVersion1` writes the meshes as
+/// `write_file` does, and the surface paint chunk as its version 1, which
+/// names no program.
 #[derive(Clone, Copy)]
 enum Writing {
     Auto,
     Version1,
     Version2(Connectivity, VertexCoding),
+    SurfaceVersion1,
 }
 
 /// A chunk the crate does not write: its tag, version and payload.
@@ -144,8 +147,18 @@ const CASES: &[Case] = &[
         name: "surface-paint",
         description: "The cube with paint on its faces: detail on its first two triangles, and \
                       supports kept off two triangles at half strength. Each mask names the cube \
-                      by its fingerprint.",
+                      by its fingerprint. The surface paint chunk is version 1, whose entries \
+                      name no program.",
         file: surface_paint,
+        skipped: &[],
+        meshes: Writing::SurfaceVersion1,
+    },
+    Case {
+        name: "surface-programs",
+        description: "The cube painted by two programs, each with its own mask of the same kind \
+                      on the same leaf: one keeps supports off the first four triangles, the \
+                      other off the last four. Each program uses only its own.",
+        file: surface_programs,
         skipped: &[],
         meshes: Writing::Auto,
     },
@@ -435,22 +448,36 @@ fn mask(mesh: &Mesh, runs: &[(u32, u8)]) -> Vec<u8> {
     document
 }
 
+/// The program the paint of the cases belongs to.
+const PAINTER: &str = "example-slicer";
+
+/// A version 1 paint entry of `program` on `leaf`.
+fn mask_entry(program: &str, leaf: usize, kind: u8, document: Vec<u8>) -> SurfaceEntry {
+    SurfaceEntry {
+        program: Some(program.into()),
+        leaf,
+        kind,
+        version: 1,
+        document,
+    }
+}
+
 fn surface_paint() -> BreadFile {
     let file = cube();
     let mesh = &file.scene.meshes[0];
     let surface = vec![
-        SurfaceEntry {
-            leaf: 0,
-            kind: 0,
-            version: 1,
-            document: mask(mesh, &[(2, 255), (10, 0)]),
-        },
-        SurfaceEntry {
-            leaf: 0,
-            kind: 2,
-            version: 1,
-            document: mask(mesh, &[(4, 0), (2, 128), (6, 0)]),
-        },
+        mask_entry(PAINTER, 0, 0, mask(mesh, &[(2, 255), (10, 0)])),
+        mask_entry(PAINTER, 0, 2, mask(mesh, &[(4, 0), (2, 128), (6, 0)])),
+    ];
+    BreadFile { surface, ..file }
+}
+
+fn surface_programs() -> BreadFile {
+    let file = cube();
+    let mesh = &file.scene.meshes[0];
+    let surface = vec![
+        mask_entry(PAINTER, 0, 2, mask(mesh, &[(4, 255), (8, 0)])),
+        mask_entry("other-slicer", 0, 2, mask(mesh, &[(8, 0), (4, 255)])),
     ];
     BreadFile { surface, ..file }
 }
@@ -474,6 +501,7 @@ fn tree_entry(leaf: usize, kind: u8, mesh: &Mesh, trees: Vec<(u32, PaintNode)>) 
             .collect(),
     });
     SurfaceEntry {
+        program: Some(PAINTER.into()),
         leaf,
         kind,
         version: 2,
@@ -501,6 +529,7 @@ fn raw_tree_entry(leaf: usize, kind: u8, mesh: &Mesh, gaps: &[u32], groups: &[u8
     document.extend((stream.len() as u32).to_le_bytes());
     document.extend(stream);
     SurfaceEntry {
+        program: Some(PAINTER.into()),
         leaf,
         kind,
         version: 2,
@@ -566,12 +595,7 @@ fn surface_tree() -> BreadFile {
     let surface = vec![
         tree_entry(0, 0, mesh, detail),
         tree_entry(0, 3, mesh, both_ways),
-        SurfaceEntry {
-            leaf: 1,
-            kind: 3,
-            version: 1,
-            document: encode_paint(&runs).unwrap(),
-        },
+        mask_entry(PAINTER, 1, 3, encode_paint(&runs).unwrap()),
     ];
     BreadFile { surface, ..file }
 }
@@ -813,6 +837,7 @@ fn volume(model: usize, kind: u8, mesh: usize, transform: Option<Transform>) -> 
         kind,
         mesh,
         transform,
+        program: PAINTER.into(),
         ..VolumeEntry::default()
     }
 }
@@ -876,7 +901,6 @@ fn volume_entries() -> Vec<VolumeEntry> {
             scaled(0.25, [0.75, 0.75, 0.0]),
         ),
         VolumeEntry {
-            generator: "example".into(),
             version: 1,
             document: b"infill = 40".to_vec(),
             ..volume(0, VOLUME_MODIFIER, 4, scaled(0.5, [0.25, 0.25, 0.25]))
@@ -1150,12 +1174,12 @@ fn node(node: &Node) -> Json {
 
 fn document(
     mut fields: Vec<(&'static str, Json)>,
-    generator: &str,
+    (key, name): (&'static str, &str),
     version: u32,
     doc: &[u8],
 ) -> Json {
     fields.extend([
-        ("generator", Json::text(generator)),
+        (key, Json::text(name)),
         ("version", Json::int(version)),
         ("document_size", Json::index(doc.len())),
         ("document_sha256", sha256(doc.iter().copied())),
@@ -1237,14 +1261,24 @@ fn describe(description: &str, file: &BreadFile) -> String {
             ("model", Json::index(entry.model)),
             ("support", Json::index(entry.support)),
         ];
-        document(fields, &entry.generator, entry.version, &entry.document)
+        document(
+            fields,
+            ("generator", &entry.generator),
+            entry.version,
+            &entry.document,
+        )
     });
     let hollows = file.hollows.iter().map(|entry| {
         let fields = vec![
             ("model", Json::index(entry.model)),
             ("original", Json::index(entry.original)),
         ];
-        document(fields, &entry.generator, entry.version, &entry.document)
+        document(
+            fields,
+            ("generator", &entry.generator),
+            entry.version,
+            &entry.document,
+        )
     });
     let previews = file.support_previews.iter().map(|preview| {
         Json::Object(vec![
@@ -1283,11 +1317,20 @@ fn describe(description: &str, file: &BreadFile) -> String {
                 Json::or_null(entry.transform.as_ref(), transform),
             ),
         ];
-        document(fields, &entry.generator, entry.version, &entry.document)
+        document(
+            fields,
+            ("program", &entry.program),
+            entry.version,
+            &entry.document,
+        )
     });
     let surface = file.surface.iter().map(|entry| {
         let mesh = scene.leaf_mesh(entry.leaf).unwrap();
         Json::Object(vec![
+            (
+                "program",
+                Json::or_null(entry.program.as_deref(), Json::text),
+            ),
             ("leaf", Json::index(entry.leaf)),
             ("kind", Json::int(u32::from(entry.kind))),
             ("version", Json::int(entry.version)),
@@ -1344,7 +1387,9 @@ fn valid_dir() -> PathBuf {
 fn with_meshes(bytes: Vec<u8>, file: &BreadFile, writing: Writing) -> Vec<u8> {
     let encode = |mesh: &Mesh| -> (u16, Vec<u8>) {
         match writing {
-            Writing::Auto => unreachable!("auto meshes are not rewritten"),
+            Writing::Auto | Writing::SurfaceVersion1 => {
+                unreachable!("auto meshes are not rewritten")
+            }
             Writing::Version1 => (1, encode_mesh(mesh).expect("the mesh encodes")),
             Writing::Version2(connectivity, vertices) => {
                 let coding = MeshCoding {
@@ -1358,7 +1403,7 @@ fn with_meshes(bytes: Vec<u8>, file: &BreadFile, writing: Writing) -> Vec<u8> {
             }
         }
     };
-    if matches!(writing, Writing::Auto) {
+    if matches!(writing, Writing::Auto | Writing::SurfaceVersion1) {
         return bytes;
     }
     let mut meshes = file.scene.meshes.iter();
@@ -1372,6 +1417,33 @@ fn with_meshes(bytes: Vec<u8>, file: &BreadFile, writing: Writing) -> Vec<u8> {
         };
         writer
             .chunk(chunk.tag, version, &payload)
+            .expect("the chunk writes");
+    }
+    writer.finish().expect("the file ends")
+}
+
+/// `bytes` with the surface paint chunk written as its version 1: the
+/// entries without their program names.
+fn with_surface_v1(bytes: Vec<u8>, file: &BreadFile) -> Vec<u8> {
+    let mut reader = BreadReader::new(bytes.as_slice()).expect("the header reads");
+    let mut writer = BreadWriter::new(Vec::new()).expect("the header writes");
+    while let Some(chunk) = reader.next_chunk().expect("the chunk reads") {
+        if chunk.tag != SURFACE_TAG {
+            writer
+                .chunk(chunk.tag, chunk.version, &chunk.payload)
+                .expect("the chunk writes");
+            continue;
+        }
+        let mut payload = (file.surface.len() as u32).to_le_bytes().to_vec();
+        for entry in &file.surface {
+            payload.extend((entry.leaf as u32).to_le_bytes());
+            payload.push(entry.kind);
+            payload.extend(entry.version.to_le_bytes());
+            payload.extend((entry.document.len() as u32).to_le_bytes());
+            payload.extend(&entry.document);
+        }
+        writer
+            .chunk(SURFACE_TAG, 1, &payload)
             .expect("the chunk writes");
     }
     writer.finish().expect("the file ends")
@@ -1405,6 +1477,17 @@ fn generate(case: &Case) -> (Vec<u8>, String) {
     let file = (case.file)();
     let bytes = write_file(&file, Vec::new()).expect("the case writes");
     let bytes = with_meshes(bytes, &file, case.meshes);
+    let mut file = file;
+    let bytes = if matches!(case.meshes, Writing::SurfaceVersion1) {
+        let bytes = with_surface_v1(bytes, &file);
+        // Read back, the entries name no program.
+        for entry in &mut file.surface {
+            entry.program = None;
+        }
+        bytes
+    } else {
+        bytes
+    };
     let bytes = with_skipped(bytes, case.skipped);
     let mut back = read_file(bytes.as_slice()).expect("the case reads");
     // The crate carries the chunks it does not know: the skipped ones of
@@ -1710,6 +1793,30 @@ const INVALID: &[Invalid] = &[
         reason: "malformed",
         chunk: Some(PROGRAM_TAG),
         bytes: program_bad_name,
+    },
+    Invalid {
+        name: "surface-bad-name",
+        description: "The surface tree file with its first paint entry belonging to a program \
+                      whose name starts with an uppercase letter.",
+        reason: "malformed",
+        chunk: Some(SURFACE_TAG),
+        bytes: surface_bad_name,
+    },
+    Invalid {
+        name: "surface-same-entry",
+        description: "The surface tree file with two entries of one program, both of kind 3 on \
+                      the right copy.",
+        reason: "malformed",
+        chunk: Some(SURFACE_TAG),
+        bytes: surface_same_entry,
+    },
+    Invalid {
+        name: "volume-bad-name",
+        description: "The volumes file with its blocker belonging to a program whose name has a \
+                      space.",
+        reason: "malformed",
+        chunk: Some(VOLUME_TAG),
+        bytes: volume_bad_name,
     },
     Invalid {
         name: "volume-no-such-model",
@@ -2071,7 +2178,7 @@ fn mesh_repeated_permutation() -> Vec<u8> {
 fn the_mesh_cases_use_their_codings() {
     for case in CASES {
         let expected: Option<(u16, Option<[u8; 2]>)> = match case.meshes {
-            Writing::Auto => None,
+            Writing::Auto | Writing::SurfaceVersion1 => None,
             Writing::Version1 => Some((1, None)),
             Writing::Version2(connectivity, vertices) => Some((
                 2,
@@ -2242,6 +2349,46 @@ fn role_on_a_model() -> Vec<u8> {
     roles_with(&[(2, ROLE_SUPPORTS), (0, ROLE_RAFT)])
 }
 
+/// The surface tree file with its surface paint payload replaced by
+/// `entries`, laid out by hand, so that it can break the rules a writer
+/// keeps.
+fn surface_with(entries: &[SurfaceEntry]) -> Vec<u8> {
+    let bytes = write_file(&surface_tree(), Vec::new()).expect("the surface tree case writes");
+    let mut reader = BreadReader::new(bytes.as_slice()).expect("the header reads");
+    let mut chunks = Vec::new();
+    while let Some(chunk) = reader.next_chunk().expect("the chunk reads") {
+        let mut payload = chunk.payload;
+        if chunk.tag == SURFACE_TAG {
+            payload = (entries.len() as u32).to_le_bytes().to_vec();
+            for entry in entries {
+                let program = entry.program.as_deref().unwrap_or_default();
+                payload.extend((program.len() as u32).to_le_bytes());
+                payload.extend(program.as_bytes());
+                payload.extend((entry.leaf as u32).to_le_bytes());
+                payload.push(entry.kind);
+                payload.extend(entry.version.to_le_bytes());
+                payload.extend((entry.document.len() as u32).to_le_bytes());
+                payload.extend(&entry.document);
+            }
+        }
+        chunks.push((chunk.tag, chunk.version, payload));
+    }
+    file_of(&chunks)
+}
+
+fn surface_bad_name() -> Vec<u8> {
+    let mut entries = surface_tree().surface;
+    entries[0].program = Some("Example-slicer".into());
+    surface_with(&entries)
+}
+
+fn surface_same_entry() -> Vec<u8> {
+    let mut entries = surface_tree().surface;
+    let again = entries.last().cloned().expect("the case has paint");
+    entries.push(again);
+    surface_with(&entries)
+}
+
 /// The volumes file with its volume payload replaced by `entries`, laid out
 /// by hand, so that it can break the rules a writer keeps.
 fn volumes_with(entries: &[VolumeEntry]) -> Vec<u8> {
@@ -2274,8 +2421,8 @@ fn volumes_with(entries: &[VolumeEntry]) -> Vec<u8> {
                         }
                     }
                 }
-                payload.extend((entry.generator.len() as u32).to_le_bytes());
-                payload.extend(entry.generator.as_bytes());
+                payload.extend((entry.program.len() as u32).to_le_bytes());
+                payload.extend(entry.program.as_bytes());
                 payload.extend(entry.version.to_le_bytes());
                 payload.extend((entry.document.len() as u32).to_le_bytes());
                 payload.extend(&entry.document);
@@ -2295,6 +2442,10 @@ fn volumes_with_blocker(edit: impl FnOnce(&mut VolumeEntry)) -> Vec<u8> {
 
 fn volume_no_such_model() -> Vec<u8> {
     volumes_with_blocker(|blocker| blocker.model = 9)
+}
+
+fn volume_bad_name() -> Vec<u8> {
+    volumes_with_blocker(|blocker| blocker.program = "example slicer".into())
 }
 
 fn volume_no_such_mesh() -> Vec<u8> {
@@ -2355,6 +2506,7 @@ fn reason(err: &ReadFileError) -> (&'static str, Option<ChunkTag>) {
             ("malformed", Some(VOLUME_TAG))
         }
         ReadFileError::ProgramData(_) => ("malformed", Some(PROGRAM_TAG)),
+        ReadFileError::Surface(_) => ("malformed", Some(SURFACE_TAG)),
         other => panic!("no conformance file expects this error: {other}"),
     }
 }

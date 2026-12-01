@@ -661,7 +661,7 @@ file](#44-reading-a-file)).
 | `SUPP` | 2 | at most one | application data: editable supports | [7.3](#73-application-chunks) |
 | `HOLW` | 2 | at most one | application data: hollowed models | [7.3](#73-application-chunks) |
 | `SPRV` | 1 | at most one | a preview of the supports, for readers that skip `SUPP` | [9](#9-support-preview-sprv) |
-| `SURF` | 1 | at most one | paint on the faces of models | [10](#10-surface-paint-surf) |
+| `SURF` | 2 | at most one | paint on the faces of models; version 1 is still read | [10](#10-surface-paint-surf) |
 | `ROLE` | 1 | at most one | what each leaf is: a model, supports or a raft | [11](#11-roles-role) |
 | `META` | 1 | at most one | who made the file, its license, and lasting ids for its parts | [12](#12-metadata-meta) |
 | `PROG` | 1 | at most one | program data: each program's own settings and documents | [13](#13-program-data-prog) |
@@ -782,7 +782,8 @@ also names it.
   support preview ([9](#9-support-preview-sprv)), belong to Breadslicer;
 - each entry of the program data chunk belongs to its program ([13](#13-program-data-prog));
 - each entry of the surface paint and volume chunks belongs to the program the entry names
-  ([10.1](#101-layout), [14.1](#141-layout));
+  ([10.1](#101-layout), [14.1](#141-layout)). An entry of surface paint chunk version 1 names no
+  program and belongs to none: a program that writes it back names its owner ([10.1](#101-layout));
 - a mesh that no leaf shows, such as the original of a hollow or the mesh of a volume, belongs to
   the owner of the entry that names it;
 - a private chunk belongs to the program that wrote it ([7.2](#72-private-chunks)).
@@ -921,20 +922,30 @@ Surface paint is what a person painted on the faces of a model: details to keep,
 must or must not touch. Each entry is one mask over the triangles of one leaf's mesh: one value per
 triangle (document version 1), or a tree per triangle that splits it into smaller pieces, each with
 its own value (document version 2). It is optional, and nothing else in the file depends on it.
-This section describes chunk version 1.
+
+Paint belongs to the program that painted it. Several programs can paint the same leaf, each for
+its own use, such as a resin slicer and a filament slicer that both mark where supports must not
+touch, so each entry names its program, and a program uses and changes only its own entries.
+
+This section describes chunk version 2. A reader that reads `SURF` MUST read versions 1 and 2.
 
 ### 10.1 Layout
 
 | Field | Type | Meaning |
 |---|---|---|
 | entries | count | how many entries follow |
+| program | byte string | the name of the program the paint belongs to, such as `nudl`, by the rules of a program name ([13.1](#131-layout)) |
 | leaf | `u32` | the node index of the painted leaf in the scene chunk ([5](#5-scene-scne)) |
 | kind | `u8` | what the paint means: `0` detail, `1` supports must touch, `2` supports must not touch, `3` supports, both ways |
 | document version | `u32` | the version of the entry's document |
 | document | byte string | the mask, as below |
 
-The last four fields repeat for every entry, so each entry takes at least 13 bytes. Kinds 4 to 255
+The last five fields repeat for every entry, so each entry takes at least 18 bytes. Kinds 4 to 255
 are reserved.
+
+Chunk version 1 has the same layout without *program*: each entry starts with its leaf, and takes at
+least 13 bytes. Its entries name no program. A program that writes them back writes chunk version 2,
+and names in each entry the program that painted it if it knows it, and itself otherwise.
 
 The kind says what a value means:
 
@@ -1041,11 +1052,12 @@ A program converts between the two without losing anything.
 
 A writer:
 
-- MUST name leaves only, and MUST NOT write two entries with the same leaf and kind;
-- SHOULD write the entries in increasing order of leaf, then kind, and the chunk after the
-  application chunks and before the `MESH` chunks;
+- MUST name leaves only, and MUST NOT write two entries with the same program, leaf and kind;
+- MUST NOT write a program name that breaks the rules of [13.1](#131-layout);
+- SHOULD write the entries in increasing order of program name, bytewise, then of leaf, then of
+  kind, and the chunk after the application chunks and before the `MESH` chunks;
 - SHOULD write no entry for a support leaf ([`SUPP`](#supp-supports)), whose mesh is empty;
-- SHOULD NOT write a kind 3 entry and a kind 1 or 2 entry for the same leaf;
+- SHOULD NOT write a kind 3 entry and a kind 1 or 2 entry of the same program for the same leaf;
 - SHOULD list in a document of version 2 only triangles that have a value other than `0`
   somewhere.
 
@@ -1053,14 +1065,16 @@ A writer:
 
 A reader that reads `SURF`:
 
+- MUST refuse the chunk as malformed if a program name breaks the rules of [13.1](#131-layout).
 - MUST refuse the file if an entry names no node of the scene or a node that is not a leaf, or if two
-  entries have the same leaf and kind.
+  entries have the same program, leaf and kind. In chunk version 1, which names no program, two
+  entries MUST NOT have the same leaf and kind.
 - MUST NOT refuse the file for what a document holds. It SHOULD treat each of these entries as
   absent: one of a reserved kind; one whose document version is newer than the ones it supports; one
   whose document is malformed; one whose triangle count or fingerprint does not match the leaf's mesh;
   one whose runs do not cover exactly that many triangles; and one of kind 3 with a value above `2`.
-- SHOULD, when it uses kind 3 and finds a kind 3 entry and a kind 1 or 2 entry for the same leaf,
-  use the kind 3 entry.
+- SHOULD, when it uses kind 3 and finds a kind 3 entry and a kind 1 or 2 entry of one program for
+  the same leaf, use the kind 3 entry.
 
 When a leaf's mesh changes, the owner of each entry about that leaf SHOULD repaint it, or drop it
 ([7.4](#74-several-programs-one-file)). Another program leaves the entry as it is: since the
@@ -1187,8 +1201,9 @@ its nodes drops the entries about them.
 ## 13. Program data (`PROG`)
 
 Several programs can work on the same file: a resin slicer, a filament slicer, a measuring tool.
-They share the scene and the meshes, and what means the same to all of them, such as the metadata
-and the surface paint. What belongs to one program alone, such as its settings for the whole file or
+They share the scene and the meshes, and what means the same to all of them, such as the metadata.
+The surface paint ([10](#10-surface-paint-surf)) and the volumes ([14](#14-volumes-volm)) name the
+program each entry belongs to. What belongs to one program alone, such as its settings for the whole file or
 for one object, it keeps in this chunk, as documents of its own. Each program reads its own entries
 and leaves the others alone. The chunk is optional, and nothing else in the file depends on it.
 This section describes chunk version 1.
@@ -1263,11 +1278,11 @@ it.
 | has transform | `u8` | `0`: the identity, and nothing follows. `1`: twelve `f64` follow. |
 | linear part | 9 `f64` | the 3 × 3 matrix *M*, row by row; present only when *has transform* is `1` |
 | translation | 3 `f64` | the vector *t*; present only when *has transform* is `1` |
-| generator | byte string | the name of what wrote the document, as UTF-8 text, such as `nudl`; empty when there is no document |
-| document version | `u32` | the generator's own version of the document |
+| program | byte string | the name of the program the entry belongs to, such as `nudl`, by the rules of a program name ([13.1](#131-layout)) |
+| document version | `u32` | the program's own version of the document |
 | document | byte string | the document |
 
-The fields from *model* on repeat for every entry, so each entry takes at least 23 bytes. Kinds 0 and
+The fields from *model* on repeat for every entry, so each entry takes at least 24 bytes. Kinds 0 and
 6 to 255 are reserved.
 
 The transform takes a point of the entry's mesh to the model leaf's own space, the space of the mesh
@@ -1282,7 +1297,7 @@ What each kind means:
 - **Support blocker (`2`).** No support touches the model's surface inside the volume. Kinds 1 and 2
   say for a region what surface paint of kinds 1 and 2 says for triangles ([10.1](#101-layout)).
 - **Modifier (`3`).** Inside the volume, the model prints with other settings. The document holds
-  them, in the generator's own format.
+  them, in the program's own format.
 - **Negative volume (`4`).** The volume was cut away from the model. The model's leaf shows the
   model already cut, which is what prints; the entry keeps the volume, so a program can move it or
   change it and cut again.
@@ -1290,7 +1305,8 @@ What each kind means:
   away, in the leaf's own space, so it has no transform. A program that changes the negative
   volumes cuts them from this mesh again.
 
-The document of a modifier holds its settings. For the other kinds it holds whatever the generator
+Every entry belongs to a program, even one with no document: the program that made the volume.
+The document of a modifier holds its settings. For the other kinds it holds whatever the program
 keeps about the entry, such as how a volume was made, and it is usually empty.
 
 A writer:
@@ -1301,6 +1317,7 @@ A writer:
 - MUST NOT name, in an entry of kinds 1 to 4, a mesh that a leaf shows, directly or through a mesh
   resource: a volume never prints. The mesh of a kind 5 entry may be shown, for example by an uncut
   copy of the same model, as an original of `HOLW` may ([7.3](#holw-hollowed-models));
+- MUST NOT write a program name that breaks the rules of [13.1](#131-layout);
 - MUST write a kind 5 entry with no transform;
 - MUST give a model that has a negative volume exactly one kind 5 entry, and MUST NOT give a kind 5
   entry to a model without one;
@@ -1319,7 +1336,7 @@ stored once, however many entries name it.
 
 A reader that reads `VOLM`:
 
-- MUST refuse the chunk as malformed if a generator name is not valid UTF-8;
+- MUST refuse the chunk as malformed if a program name breaks the rules of [13.1](#131-layout);
 - MUST refuse the file if an entry's model names no node of the scene, or a node that is not a
   leaf, or if its mesh names no mesh;
 - for the entries of kinds 1 to 5, MUST refuse the file if a model is the support leaf of a `SUPP`
@@ -1327,7 +1344,7 @@ A reader that reads `VOLM`:
   entry of kinds 1 to 4; if a kind 5 entry has a transform; if a model has a negative volume and no
   kind 5 entry, a kind 5 entry and no negative volume, or two kind 5 entries; or if the model of a
   `HOLW` entry has an entry of kind 4 or 5;
-- SHOULD treat as absent an entry of a reserved kind, and a modifier whose generator it does not
+- SHOULD treat as absent an entry of a reserved kind, and a modifier whose program it does not
   know or whose document version is newer than the ones it supports: the model then prints with
   its own settings there.
 

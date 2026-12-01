@@ -56,7 +56,7 @@ use crate::scene::{
 };
 use crate::surface::{
     DecodeSurfaceError, EncodeSurfaceError, SURFACE_TAG, SURFACE_VERSION, SurfaceEntry,
-    decode_surface, encode_surface,
+    decode_surface, decode_surface_v1, encode_surface,
 };
 use crate::volume::{
     DecodeVolumesError, EncodeVolumesError, VOLUME_NEGATIVE, VOLUME_TAG, VOLUME_UNCUT,
@@ -91,8 +91,10 @@ pub struct BreadFile {
     /// `supports`. A program that edits the supports writes new previews, or
     /// none.
     pub support_previews: Vec<SupportPreview>,
-    /// What was painted on the faces of leaves: one mask per leaf and kind,
-    /// each document carried without being read.
+    /// What was painted on the faces of leaves: one mask per program, leaf
+    /// and kind, each document carried without being read. A program changes
+    /// and drops only its own entries. Entries read from chunk version 1 name
+    /// no program, and must be given one before the file is written.
     pub surface: Vec<SurfaceEntry>,
     /// The leaves that are not models: supports or a raft. A support leaf of
     /// `supports` is supports whether it is listed here or not.
@@ -535,7 +537,7 @@ fn read_chunks<'scope, R: Read>(
                 SUPPORTS_TAG => supports.push(current.then_some(chunk.payload)),
                 HOLLOWS_TAG => hollows.push(current.then_some(chunk.payload)),
                 SUPPORT_PREVIEW_TAG => previews.push(chunk.payload),
-                SURFACE_TAG => surfaces.push(chunk.payload),
+                SURFACE_TAG => surfaces.push((chunk.version, chunk.payload)),
                 ROLE_TAG => roles.push(chunk.payload),
                 METADATA_TAG => metadata.push(chunk.payload),
                 VOLUME_TAG => volumes.push(chunk.payload),
@@ -613,7 +615,10 @@ fn read_chunks<'scope, R: Read>(
     }
     let surface = match surface {
         None => Vec::new(),
-        Some(payload) => decode_surface(&payload, &scene).map_err(ReadFileError::Surface)?,
+        Some((1, payload)) => {
+            decode_surface_v1(&payload, &scene).map_err(ReadFileError::Surface)?
+        }
+        Some((_, payload)) => decode_surface(&payload, &scene).map_err(ReadFileError::Surface)?,
     };
     let roles = match roles {
         None => Vec::new(),

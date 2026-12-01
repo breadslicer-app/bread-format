@@ -21,8 +21,8 @@
 //!           u32 the entry's mesh, as a mesh index
 //!           optional string, the entry's name
 //!           u8  has transform; then twelve f64 when it is 1
-//!           byte string, the generator's name, UTF-8
-//!           u32 the generator's version of the document
+//!           byte string, the name of the program the entry belongs to
+//!           u32 the program's version of the document
 //!           byte string, the document
 //! ```
 
@@ -31,6 +31,7 @@ use std::fmt;
 
 use crate::bytes::{In, Out, fits_u32};
 use crate::container::ChunkTag;
+use crate::program::is_name;
 use crate::scene::{NodeKind, Scene, Transform, read_transform, write_transform};
 
 /// The tag of the volume chunk.
@@ -69,11 +70,14 @@ pub struct VolumeEntry {
     /// From the entry's mesh to the model leaf's own space; `None` is the
     /// identity. An uncut model has none.
     pub transform: Option<Transform>,
-    /// Which generator wrote `document`; empty when there is no document.
-    pub generator: String,
-    /// The generator's own version of `document`.
+    /// The program the entry belongs to, such as `nudl`, by the rules of a
+    /// program name ([`crate::is_program_name`]). Every entry has one, even
+    /// without a document.
+    pub program: String,
+    /// The program's own version of `document`.
     pub version: u32,
-    /// A modifier's settings, or what the generator keeps about the entry.
+    /// A modifier's settings, or what the program keeps about the entry, in
+    /// the program's own format.
     pub document: Vec<u8>,
 }
 
@@ -100,6 +104,8 @@ impl VolumeEntry {
 /// Why a list of volumes could not be encoded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EncodeVolumesError {
+    /// A program name breaks the rules of a program name.
+    BadName { program: String },
     /// A model names a node the scene does not have, or one that is not a
     /// leaf.
     NotALeaf,
@@ -114,7 +120,7 @@ pub enum EncodeVolumesError {
     UncutCount,
     /// An entry has a reserved kind, which a writer must not write.
     ReservedKind,
-    /// There are 2^32 or more entries, or a name, generator name or document
+    /// There are 2^32 or more entries, or a name or document
     /// of 4 GiB or more.
     TooLarge,
 }
@@ -122,6 +128,7 @@ pub enum EncodeVolumesError {
 impl fmt::Display for EncodeVolumesError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::BadName { program } => write!(f, "{program:?} is not a program name"),
             Self::NotALeaf => f.write_str(NOT_A_LEAF),
             Self::NoSuchMesh => f.write_str(NO_SUCH_MESH),
             Self::VolumeShown => f.write_str(VOLUME_SHOWN),
@@ -138,7 +145,8 @@ impl std::error::Error for EncodeVolumesError {}
 /// Why a volume payload could not be decoded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DecodeVolumesError {
-    /// The payload is cut short, padded, or not text where text belongs.
+    /// The payload is cut short, padded, or not text where text belongs, or
+    /// a program name breaks the rules of a program name.
     Malformed,
     /// A model names a node the scene does not have, or one that is not a
     /// leaf.
@@ -208,9 +216,9 @@ impl From<Broken> for DecodeVolumesError {
     }
 }
 
-/// The smallest entry: model, kind, mesh, no name, no transform, an empty
-/// generator name, a version and an empty document.
-const MIN_ENTRY: usize = 4 + 1 + 4 + 1 + 1 + 4 + 4 + 4;
+/// The smallest entry: model, kind, mesh, no name, no transform, a program
+/// name of one byte, a version and an empty document.
+const MIN_ENTRY: usize = 4 + 1 + 4 + 1 + 1 + 5 + 4 + 4;
 
 /// Encodes `entries` as a volume payload, in their order, checking them
 /// against `scene`.
@@ -218,6 +226,14 @@ pub fn encode_volumes(
     entries: &[VolumeEntry],
     scene: &Scene,
 ) -> Result<Vec<u8>, EncodeVolumesError> {
+    if let Some(entry) = entries
+        .iter()
+        .find(|entry| !is_name(entry.program.as_bytes()))
+    {
+        return Err(EncodeVolumesError::BadName {
+            program: entry.program.clone(),
+        });
+    }
     check(entries, scene)?;
     if entries.iter().any(|entry| !entry.is_known()) {
         return Err(EncodeVolumesError::ReservedKind);
@@ -225,7 +241,6 @@ pub fn encode_volumes(
     let fits = fits_u32(entries.len())
         && entries.iter().all(|entry| {
             entry.name.as_ref().is_none_or(|name| fits_u32(name.len()))
-                && fits_u32(entry.generator.len())
                 && fits_u32(entry.document.len())
         });
     if !fits {
@@ -241,7 +256,7 @@ pub fn encode_volumes(
         out.len(entry.mesh);
         out.text(entry.name.as_deref());
         write_transform(&mut out, entry.transform.as_ref());
-        out.bytes(entry.generator.as_bytes());
+        out.bytes(entry.program.as_bytes());
         out.u32(entry.version);
         out.bytes(&entry.document);
     }
@@ -272,7 +287,12 @@ fn read(input: &mut In<'_>) -> Option<Vec<VolumeEntry>> {
         let mesh = input.len()?;
         let name = input.text()?;
         let transform = read_transform(input)?;
-        let generator = String::from_utf8(input.bytes()?.to_vec()).ok()?;
+        let program = input.bytes()?;
+        if !is_name(program) {
+            return None;
+        }
+        // A program name is ASCII.
+        let program = String::from_utf8_lossy(program).into_owned();
         let version = input.u32()?;
         let document = input.bytes()?.to_vec();
         entries.push(VolumeEntry {
@@ -281,7 +301,7 @@ fn read(input: &mut In<'_>) -> Option<Vec<VolumeEntry>> {
             mesh,
             name,
             transform,
-            generator,
+            program,
             version,
             document,
         });

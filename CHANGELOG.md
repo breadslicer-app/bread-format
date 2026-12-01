@@ -19,6 +19,17 @@ and each release said how.
   the mesh's fingerprint, so that its owner can tell when the mesh changed. Before, a program could
   drop the chunks it did not know, and only should keep other programs' entries in `PROG`; sections
   7.2, 9.2, 10.2, 13.2 and 14.2 now point to 7.4.
+- **Paint and volumes name their programs** (`SPEC.md` sections 10 and 14): no program changes
+  another program's paint or volumes. The surface paint chunk is now version 2: each entry starts
+  with the name of its program, by the rules of a program name in `PROG`, and two programs may
+  paint the same leaf with the same kind. `SurfaceEntry::program` is that name, or `None` for an
+  entry read from chunk version 1, which is still read (`decode_surface_v1`); `write_file`
+  refuses an entry without one. In the volume chunk, `VolumeEntry::generator` becomes
+  `VolumeEntry::program`, never empty. The reader refuses a program name that breaks the rules,
+  and two paint entries of one program with the same leaf and kind. `is_program_name` checks a
+  name. New conformance files: `valid/surface-programs`, and `invalid/surface-bad-name`,
+  `invalid/surface-same-entry` and `invalid/volume-bad-name`; `valid/surface-paint` keeps its
+  chunk at version 1.
 - **Volumes** (`VOLM`, `SPEC.md` section 14): meshes that belong to a model and act on it without
   printing. `BreadFile::volumes` lists `VolumeEntry` values: the model's leaf, a kind
   (`VOLUME_SUPPORT_ENFORCER`, `VOLUME_SUPPORT_BLOCKER`, `VOLUME_MODIFIER`, `VOLUME_NEGATIVE`, and

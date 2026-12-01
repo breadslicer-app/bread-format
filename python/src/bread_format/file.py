@@ -35,7 +35,7 @@ VERSIONS = {
     b"SUPP": (1, 2),
     b"HOLW": (1, 2),
     b"SPRV": (1,),
-    b"SURF": (1,),
+    b"SURF": (1, 2),
     b"ROLE": (1,),
     b"META": (1,),
     b"PROG": (1,),
@@ -136,12 +136,13 @@ def read_file(data: bytes) -> BreadFile:
 
     surface: list[Paint] = []
     if c := one(b"SURF"):
-        surface = _guard("SURF", read_paint, payload(c))
+        surface = _guard("SURF", read_paint, c.version, payload(c))
         seen = set()
         for paint in surface:
-            if not _is_leaf(scene, paint.leaf) or (paint.leaf, paint.kind) in seen:
+            key = (paint.program, paint.leaf, paint.kind)
+            if not _is_leaf(scene, paint.leaf) or key in seen:
                 raise BreadError("malformed", "SURF")
-            seen.add((paint.leaf, paint.kind))
+            seen.add(key)
 
     roles: list[Role] = []
     if c := one(b"ROLE"):

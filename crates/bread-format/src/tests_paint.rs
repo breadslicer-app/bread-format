@@ -359,6 +359,7 @@ fn cube_like() -> Mesh {
 
 fn entry(kind: u8, document: &PaintDocument) -> SurfaceEntry {
     SurfaceEntry {
+        program: Some("nudl".into()),
         leaf: 0,
         kind,
         version: document.version(),
@@ -419,6 +420,7 @@ fn entries_apply_only_to_the_mesh_and_kind_they_fit() {
     bytes.extend(3u32.to_le_bytes());
     bytes.push(2);
     let entry = SurfaceEntry {
+        program: Some("nudl".into()),
         leaf: 0,
         kind: 1,
         version: 1,

@@ -61,6 +61,18 @@ class Paint(unittest.TestCase):
         self.assertEqual(list(detail.values(cube)), [255, 255] + [0] * 10)
         self.assertEqual(list(keep_off.values(cube)), [0] * 4 + [128, 128] + [0] * 6)
 
+    def test_version_1_paint_names_no_program(self):
+        self.assertEqual([p.program for p in read("surface-paint").surface], [None, None])
+
+    def test_each_program_has_its_own_paint(self):
+        bread = read("surface-programs")
+        cube = bread.meshes[0]
+        mine, theirs = bread.surface
+        self.assertEqual((mine.program, theirs.program), ("example-slicer", "other-slicer"))
+        self.assertEqual((mine.leaf, mine.kind), (theirs.leaf, theirs.kind))
+        self.assertEqual(list(mine.values(cube)), [255] * 4 + [0] * 8)
+        self.assertEqual(list(theirs.values(cube)), [0] * 8 + [255] * 4)
+
     def test_paint_on_another_mesh_is_treated_as_absent(self):
         bread = read("surface-paint")
         triangle = read("triangle").meshes[0]

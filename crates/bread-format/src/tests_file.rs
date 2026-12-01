@@ -109,7 +109,6 @@ fn file_volumes() -> Vec<VolumeEntry> {
         volume(0, VOLUME_UNCUT, 1),
         volume(1, VOLUME_SUPPORT_ENFORCER, 3),
         VolumeEntry {
-            generator: "nudl".into(),
             version: 1,
             document: b"infill = 40".to_vec(),
             ..volume(1, VOLUME_MODIFIER, 4)
