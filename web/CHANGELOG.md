@@ -2,6 +2,11 @@
 
 Newest first.
 
+## 2026-12-01, the JavaScript package 0.3.0
+
+- `[project] js_package_version` is 0.3.0, on npm since 2026-12-01 (#200). It opens files of the
+  specification's version 3: 0.2.0 refused those with surface paint.
+
 ## 2026-12-01, published: crate 0.6.0, JavaScript package 0.2.0 and the Python package 0.2.0
 
 - `[project] crate_version` is 0.6.0, the specification's version 3, on crates.io since
