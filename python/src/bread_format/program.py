@@ -19,6 +19,12 @@ FILE = 0xFFFFFFFF
 _NAME = re.compile(rb"[a-z][a-z0-9._-]{0,63}")
 
 
+def is_program_name(name: bytes) -> bool:
+    """Whether ``name`` follows the rules of a program name (SPEC 13.1), as
+    the PROG, SURF and VOLM entries name their programs."""
+    return _NAME.fullmatch(name) is not None
+
+
 @dataclass(frozen=True)
 class ProgramEntry:
     """A PROG entry. ``node`` is the node index it is about, or None for the

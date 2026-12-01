@@ -2,6 +2,14 @@
 
 Newest first.
 
+## 2026-12-01, paint and volumes name their programs
+
+- `chunk_versions` has `SURF` at version 2: each surface paint entry names the program it belongs to,
+  so that no program changes another's paint (#193). Version 1 is still read.
+- `conformance_valid` is 27 and `conformance_invalid` 37: `valid/surface-programs`, two programs'
+  paint on the same leaf, and the invalid `surface-bad-name`, `surface-same-entry` and
+  `volume-bad-name`. `valid/surface-paint` keeps its chunk at version 1.
+
 ## 2026-11-29, paint that splits triangles
 
 - `conformance_valid` is 26: `valid/surface-tree` holds surface paint of document version 2, whose

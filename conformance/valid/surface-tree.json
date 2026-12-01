@@ -57,6 +57,7 @@
   "support_previews": [],
   "surface": [
     {
+      "program": "example-slicer",
       "leaf": 0,
       "kind": 0,
       "version": 2,
@@ -116,6 +117,7 @@
       ]
     },
     {
+      "program": "example-slicer",
       "leaf": 0,
       "kind": 3,
       "version": 2,
@@ -257,6 +259,7 @@
       ]
     },
     {
+      "program": "example-slicer",
       "leaf": 1,
       "kind": 3,
       "version": 1,

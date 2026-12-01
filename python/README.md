@@ -41,11 +41,11 @@ for leaf, mesh, transform in bread.placements():
 | `thumbnail` | the `THMB` payload, a PNG, or `None` |
 | `supports`, `hollows` | the `SUPP` and `HOLW` entries |
 | `support_previews` | each support leaf with a preview, mapped to its mesh |
-| `surface` | the `SURF` entries; `entry.pieces(mesh)` gives the painted triangles and their pieces, and `entry.values(mesh)` the value of each triangle of a version 1 document |
+| `surface` | the `SURF` entries, each with its `program`, or `None` in a chunk of version 1; `entry.pieces(mesh)` gives the painted triangles and their pieces, and `entry.values(mesh)` the value of each triangle of a version 1 document |
 | `metadata` | the `META` entries a reader keeps: each has `node` (`None` for the whole file), `key` and `value`, and `text` or `uuid` for the registered keys |
 | `program_data` | the `PROG` entries: each has `program`, `node` (`None` for the whole file), the document `version` and the `document` |
 | `roles` | the `ROLE` entries: each `leaf` that is not a model, and its `role`, `1` supports or `2` a raft (`is_known` is false for a reserved role, which means a model) |
-| `volumes` | the `VOLM` entries: meshes that act on a `model` without printing, each with its `kind` (`1` support enforcer, `2` support blocker, `3` modifier, `4` negative volume, `5` the model before the cut), `mesh`, `name`, `transform` into the model leaf's own space, and the `generator`'s document |
+| `volumes` | the `VOLM` entries: meshes that act on a `model` without printing, each with its `kind` (`1` support enforcer, `2` support blocker, `3` modifier, `4` negative volume, `5` the model before the cut), `mesh`, `name`, `transform` into the model leaf's own space, and the document of its `program` |
 
 A `Mesh` keeps its vertices as the bits of their `f32` coordinates, so that every one comes back
 exactly, NaN payloads included:

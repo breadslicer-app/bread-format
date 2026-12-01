@@ -1,5 +1,5 @@
 {
-  "description": "The cube with paint on its faces: detail on its first two triangles, and supports kept off two triangles at half strength. Each mask names the cube by its fingerprint.",
+  "description": "The cube with paint on its faces: detail on its first two triangles, and supports kept off two triangles at half strength. Each mask names the cube by its fingerprint. The surface paint chunk is version 1, whose entries name no program.",
   "meta": {
     "name": "cube scene",
     "comment": null
@@ -37,6 +37,7 @@
   "support_previews": [],
   "surface": [
     {
+      "program": null,
       "leaf": 0,
       "kind": 0,
       "version": 1,
@@ -72,6 +73,7 @@
       ]
     },
     {
+      "program": null,
       "leaf": 0,
       "kind": 2,
       "version": 1,

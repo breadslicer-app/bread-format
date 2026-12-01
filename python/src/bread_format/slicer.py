@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 from ._bytes import Fields
 from .errors import Malformed
+from .program import is_program_name
 from .scene import _transform
 
 
@@ -66,8 +67,11 @@ def read_previews(payload: bytes) -> list[Preview]:
 
 @dataclass(frozen=True)
 class Paint:
-    """A SURF entry: one mask over the triangles of one leaf's mesh."""
+    """A SURF entry: one mask over the triangles of one leaf's mesh, of the
+    program ``program``. ``program`` is None for an entry of chunk version 1,
+    which names no program."""
 
+    program: str | None
     leaf: int
     kind: int  # 0 detail, 1 supports must touch, 2 supports must not touch, 3 both ways
     version: int
@@ -205,15 +209,22 @@ def _tree(groups: _Groups) -> list[tuple[Corners, int]]:
     return node(WHOLE, 0)
 
 
-def read_paint(payload: bytes) -> list[Paint]:
-    """The entries of a SURF payload of version 1."""
+def read_paint(version: int, payload: bytes) -> list[Paint]:
+    """The entries of a SURF payload of version 1 or 2. Version 2 starts
+    each entry with the name of its program."""
     f = Fields(payload)
     entries = []
-    for _ in range(f.count(13)):
+    for _ in range(f.count(18 if version == 2 else 13)):
+        program = None
+        if version == 2:
+            name = bytes(f.byte_string())
+            if not is_program_name(name):
+                raise Malformed
+            program = name.decode("ascii")
         leaf = f.u32()
         kind = f.u8()
-        version = f.u32()
-        entries.append(Paint(leaf, kind, version, bytes(f.byte_string())))
+        document_version = f.u32()
+        entries.append(Paint(program, leaf, kind, document_version, bytes(f.byte_string())))
     f.end()
     return entries
 
@@ -249,7 +260,7 @@ class Volume:
     mesh: int
     name: str | None
     transform: tuple | None
-    generator: str
+    program: str
     version: int
     document: bytes
 
@@ -267,15 +278,19 @@ def read_volumes(payload: bytes) -> list[Volume]:
     """The entries of a VOLM payload of version 1."""
     f = Fields(payload)
     entries = []
-    for _ in range(f.count(23)):
+    for _ in range(f.count(24)):
         model = f.u32()
         kind = f.u8()
         mesh = f.u32()
         name = f.optional_text()
         transform = _transform(f) if f.flag() else None
-        generator = f.text()
+        program = bytes(f.byte_string())
+        if not is_program_name(program):
+            raise Malformed
         version = f.u32()
-        entries.append(Volume(model, kind, mesh, name, transform, generator, version, bytes(f.byte_string())))
+        entries.append(
+            Volume(model, kind, mesh, name, transform, program.decode("ascii"), version, bytes(f.byte_string()))
+        )
     f.end()
     return entries
 
