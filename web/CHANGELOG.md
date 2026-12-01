@@ -6,6 +6,7 @@ Newest first.
 
 - `[project] js_package_version` is 0.3.0, on npm since 2026-12-01 (#200). It opens files of the
   specification's version 3: 0.2.0 refused those with surface paint.
+
 ## 2026-12-01, saving a file another program made
 
 - `notes/implementers.md`: a program that saves a file another program made changes only its own
