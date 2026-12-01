@@ -14,14 +14,14 @@ magic = "42 52 45 41 44 00 0D 0A"
 container_version = 1
 chunk_versions = { SCNE = 1, MESH = 2, THMB = 1, PROJ = 1, SUPP = 2, HOLW = 2, SPRV = 1, SURF = 2, ROLE = 1, META = 1, PROG = 1, VOLM = 1 }
 mesh_versions_read = [1, 2]
-spec_status = "frozen"          # version 2, tag spec-v2 (version 1: spec-v1)
+spec_status = "frozen"          # version 3, tag spec-v3 (version 2: spec-v2, version 1: spec-v1)
 license = "Apache-2.0"
 repository = "https://github.com/breadslicer-app/bread-format"
 repository_public_on = 2026-11-13
 reference_implementation = "bread-format, a Rust crate, also built to WebAssembly for JavaScript"
-version = "0.5.0"               # of the reference implementation, tag v0.5.0
-released = 2026-11-21
-earlier_versions = [{ version = "0.4.0", released = 2026-11-18 }, { version = "0.3.0", released = 2026-11-11 }, { version = "0.2.0", released = 2026-11-11 }, { version = "0.1.0", released = 2026-10-30 }]
+version = "0.6.0"               # of the reference implementation, tag v0.6.0
+released = 2026-12-01
+earlier_versions = [{ version = "0.5.0", released = 2026-11-21 }, { version = "0.4.0", released = 2026-11-18 }, { version = "0.3.0", released = 2026-11-11 }, { version = "0.2.0", released = 2026-11-11 }, { version = "0.1.0", released = 2026-10-30 }]
 crate = "https://crates.io/crates/bread-format"       # 0.4.0, the first release there, 2026-11-18
 crate_version = "0.4.0"         # the newest release on crates.io; `version` above is the newest tag
 js_package = "https://www.npmjs.com/package/bread-format"   # bread-format 0.1.0 on npm, 2026-11-18

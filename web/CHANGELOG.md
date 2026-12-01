@@ -2,6 +2,15 @@
 
 Newest first.
 
+## 2026-12-01, release 0.6.0 and the specification's version 3
+
+- `[project]`: the reference implementation is 0.6.0 (tag `v0.6.0`), with 0.5.0 among the earlier
+  versions. The crate on crates.io stays at its published version until 0.6.0 is published there.
+  The specification is version 3, frozen at the tag `spec-v3`.
+- `rules.md`, rule 5: the page quotes the specification as of `spec-v3`.
+- `rules.md`, rule 3: nudl, the author's filament slicer, is named with Breadslicer and Caliper.
+  Rule 6 holds for it: the page says it reads or writes `.bread` once a release of it does.
+- `notes/faq.md` and `notes/implementers.md`: the specification is version 3.
 ## 2026-12-01, paint and volumes name their programs
 
 - `chunk_versions` has `SURF` at version 2: each surface paint entry names the program it belongs to,
