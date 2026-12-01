@@ -90,6 +90,25 @@ Some files hold a length or a count far larger than what backs it. A reader that
 before checking it, as [4.5](../SPEC.md#45-size-limits) forbids, runs out of memory on them
 instead of refusing them.
 
+## Edits
+
+Every folder in [`edits/`](edits) is an edit of a file, for testing a program, or a check, against
+the rules of [7.4](../SPEC.md#74-several-programs-one-file): which program may change what. Each
+holds `original.bread`, a valid file; `edited.bread`, the same file after one program's edit, also
+valid; and `case.json`:
+
+| Field | Meaning |
+|---|---|
+| `description` | what the edit does, in a sentence |
+| `editor` | who made it: `{ "program": "<name>" }` for a program, or `{ "mesh_repair": true }` for a program that only repairs meshes |
+| `allowed` | whether 7.4 allows the edit |
+| `rule` | the rule the edit breaks, in plain words, or `null` when it is allowed |
+
+Every edit keeps each node and mesh at its index. All the originals are one file: a hollowed model
+with supports, paint of Breadslicer and of nudl, a support enforcer and settings of nudl, a
+thumbnail, and a private chunk. A check passes an edit when it allows exactly the edits whose
+`allowed` is `true`; `bread check-edit` is one such check.
+
 ## Making the files again
 
 The files are made by the cases in
@@ -100,4 +119,8 @@ again with:
 
 ```text
 cargo test -p bread-format --test conformance -- --ignored
+cargo test -p bread-format --test conformance_edits -- --ignored
 ```
+
+The edits are made by the cases in
+[`crates/bread-format/tests/conformance_edits.rs`](../crates/bread-format/tests/conformance_edits.rs).

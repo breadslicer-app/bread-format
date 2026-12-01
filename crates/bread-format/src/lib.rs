@@ -24,7 +24,8 @@
 //! [`metadata`] says who made a file and how it may be used, and gives its
 //! parts lasting ids, and [`program`] keeps each program's own documents.
 //! [`volume`] keeps the volumes that act on a model without printing: support
-//! enforcers and blockers, modifiers and negative volumes.
+//! enforcers and blockers, modifiers and negative volumes. [`ownership`]
+//! checks, before saving, that an edit changed only what its program owns.
 //! [`stl`] reads STL files into meshes, to be written as `.bread`.
 
 pub mod app;
@@ -35,6 +36,7 @@ pub mod mesh;
 pub mod mesh_v2;
 mod meta;
 pub mod metadata;
+pub mod ownership;
 pub mod paint;
 mod parallel;
 pub mod preview;
@@ -57,6 +59,8 @@ mod tests_mesh;
 mod tests_mesh_v2;
 #[cfg(test)]
 mod tests_metadata;
+#[cfg(test)]
+mod tests_ownership;
 #[cfg(test)]
 mod tests_paint;
 #[cfg(test)]
@@ -94,6 +98,9 @@ pub use meta::Meta;
 pub use metadata::{
     EncodeMetadataError, METADATA_TAG, METADATA_VERSION, MetadataEntry, TEXT_KEYS, UUID_KEY,
     decode_metadata, encode_metadata,
+};
+pub use ownership::{
+    BREADSLICER, Change, Data, Editor, Remap, Violation, check_edit, check_edit_remapped,
 };
 #[cfg(feature = "fingerprint")]
 pub use paint::mesh_fingerprint;
