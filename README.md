@@ -72,7 +72,7 @@ not know, so programs can keep data of their own beside the official chunks.
 
 | Folder | What |
 |---|---|
-| [`SPEC.md`](SPEC.md) | The specification, version 2, frozen (tag `spec-v2`); version 1 is the tag `spec-v1`. |
+| [`SPEC.md`](SPEC.md) | The specification, version 3, frozen (tag `spec-v3`); versions 1 and 2 are the tags `spec-v1` and `spec-v2`. |
 | [`conformance/`](conformance) | Valid and invalid files, each with what a reader must make of it. |
 | [`crates/bread-format`](crates/bread-format) | The reference implementation, in Rust: reads and writes `.bread`, and reads STL. |
 | [`apps/converter`](apps/converter) | Bread Converter, a desktop program: STL to `.bread` and back, many files at once, in Breadslicer's look. |
@@ -90,7 +90,7 @@ The crate is on [crates.io](https://crates.io/crates/bread-format), the JavaScri
 
 ```toml
 [dependencies]
-bread-format = "0.5"
+bread-format = "0.6"
 ```
 
 ```rust

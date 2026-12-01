@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bread-format"
-version = "0.1.0"
+version = "0.2.0"
 description = "Reads .bread files: triangle meshes kept bit for bit, and the scene that places them."
 readme = "README.md"
 requires-python = ">=3.10"

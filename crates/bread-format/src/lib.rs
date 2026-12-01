@@ -24,7 +24,8 @@
 //! [`metadata`] says who made a file and how it may be used, and gives its
 //! parts lasting ids, and [`program`] keeps each program's own documents.
 //! [`volume`] keeps the volumes that act on a model without printing: support
-//! enforcers and blockers, modifiers and negative volumes.
+//! enforcers and blockers, modifiers and negative volumes. [`ownership`]
+//! checks, before saving, that an edit changed only what its program owns.
 //! [`stl`] reads STL files into meshes, to be written as `.bread`.
 
 pub mod app;
@@ -35,6 +36,7 @@ pub mod mesh;
 pub mod mesh_v2;
 mod meta;
 pub mod metadata;
+pub mod ownership;
 pub mod paint;
 mod parallel;
 pub mod preview;
@@ -57,6 +59,8 @@ mod tests_mesh;
 mod tests_mesh_v2;
 #[cfg(test)]
 mod tests_metadata;
+#[cfg(test)]
+mod tests_ownership;
 #[cfg(test)]
 mod tests_paint;
 #[cfg(test)]
@@ -95,6 +99,9 @@ pub use metadata::{
     EncodeMetadataError, METADATA_TAG, METADATA_VERSION, MetadataEntry, TEXT_KEYS, UUID_KEY,
     decode_metadata, encode_metadata,
 };
+pub use ownership::{
+    BREADSLICER, Change, Data, Editor, Remap, Violation, check_edit, check_edit_remapped,
+};
 #[cfg(feature = "fingerprint")]
 pub use paint::mesh_fingerprint;
 pub use paint::{
@@ -109,7 +116,7 @@ pub use preview::{
 };
 pub use program::{
     DecodeProgramDataError, EncodeProgramDataError, PROGRAM_TAG, PROGRAM_VERSION, ProgramEntry,
-    decode_program_data, encode_program_data,
+    decode_program_data, encode_program_data, is_program_name,
 };
 pub use role::{
     DecodeRolesError, EncodeRolesError, ROLE_RAFT, ROLE_SUPPORTS, ROLE_TAG, ROLE_VERSION,
@@ -122,7 +129,7 @@ pub use scene::{
 pub use stl::{ReadStlError, read_stl};
 pub use surface::{
     DecodeSurfaceError, EncodeSurfaceError, SURFACE_TAG, SURFACE_VERSION, SurfaceEntry,
-    decode_surface, encode_surface,
+    decode_surface, decode_surface_v1, encode_surface,
 };
 pub use volume::{
     DecodeVolumesError, EncodeVolumesError, VOLUME_MODIFIER, VOLUME_NEGATIVE,

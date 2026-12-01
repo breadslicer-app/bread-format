@@ -2,6 +2,33 @@
 
 Newest first.
 
+## 2026-12-01, published: crate 0.6.0, JavaScript package 0.2.0 and the Python package 0.2.0
+
+- `[project] crate_version` is 0.6.0, the specification's version 3, on crates.io since
+  2026-12-01; 0.5.0 went there on 2026-11-24.
+- `[project] js_package_version` is 0.2.0, on npm since 2026-11-24. Release 0.6.0 left it as it was.
+- `[project] python_package` is the Python reader on PyPI, `bread-format`, and the new
+  `python_package_version` is 0.2.0, published on 2026-12-01; 0.1.0 went there on 2026-11-24
+  (#162).
+- `README.md` and `notes/implementers.md`: the Cargo.toml snippet asks for `"0.6"`.
+
+## 2026-12-01, release 0.6.0 and the specification's version 3
+
+- `[project]`: the reference implementation is 0.6.0 (tag `v0.6.0`), with 0.5.0 among the earlier
+  versions. The crate on crates.io stays at its published version until 0.6.0 is published there.
+  The specification is version 3, frozen at the tag `spec-v3`.
+- `rules.md`, rule 5: the page quotes the specification as of `spec-v3`.
+- `rules.md`, rule 3: nudl, the author's filament slicer, is named with Breadslicer and Caliper.
+  Rule 6 holds for it: the page says it reads or writes `.bread` once a release of it does.
+- `notes/faq.md` and `notes/implementers.md`: the specification is version 3.
+## 2026-12-01, paint and volumes name their programs
+
+- `chunk_versions` has `SURF` at version 2: each surface paint entry names the program it belongs to,
+  so that no program changes another's paint (#193). Version 1 is still read.
+- `conformance_valid` is 27 and `conformance_invalid` 37: `valid/surface-programs`, two programs'
+  paint on the same leaf, and the invalid `surface-bad-name`, `surface-same-entry` and
+  `volume-bad-name`. `valid/surface-paint` keeps its chunk at version 1.
+
 ## 2026-11-29, paint that splits triangles
 
 - `conformance_valid` is 26: `valid/surface-tree` holds surface paint of document version 2, whose
@@ -24,14 +51,6 @@ Newest first.
   each reads its own entries (#184).
 - `conformance_valid` is 23 and `conformance_invalid` 27: `valid/program-data`, and
   `invalid/program-no-such-node`, `program-same-subject` and `program-bad-name`.
-
-## 2026-11-24, published: crate 0.5.0, JavaScript package 0.2.0 and the Python package 0.1.0
-
-- `[project] crate_version` is 0.5.0 and `js_package_version` 0.2.0: both are now on crates.io
-  and npm, with the roles and metadata chunks of the specification's version 2.
-- `[project] python_package` is the Python reader on PyPI, `bread-format` 0.1.0, and the new
-  `python_package_version` is 0.1.0 (#162).
-- `README.md` and `notes/implementers.md`: the Cargo.toml snippet asks for `"0.5"`.
 
 ## 2026-11-23, the Python reader from Python 3.10
 

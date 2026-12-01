@@ -112,9 +112,16 @@ impl fmt::Display for DecodeProgramDataError {
 
 impl std::error::Error for DecodeProgramDataError {}
 
-/// Whether `name` is a program name: 1 to 64 lowercase ASCII letters,
-/// digits, `.`, `-` and `_`, the first a letter.
-fn is_name(name: &[u8]) -> bool {
+/// Whether `name` is a program name (`SPEC.md`, section 13.1): 1 to 64
+/// lowercase ASCII letters, digits, `.`, `-` and `_`, the first a letter. The
+/// program data, the surface paint and the volumes name their programs this
+/// way.
+pub fn is_program_name(name: &str) -> bool {
+    is_name(name.as_bytes())
+}
+
+/// [`is_program_name`] on the bytes of a payload.
+pub(crate) fn is_name(name: &[u8]) -> bool {
     (1..=MAX_NAME).contains(&name.len())
         && name[0].is_ascii_lowercase()
         && name
