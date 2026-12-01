@@ -686,8 +686,8 @@ about. A private chunk follows these rules:
   the chunk when it is not.
 - The chunk version of a private chunk belongs to the program that writes it.
 
-A program that edits a file and writes it back MAY drop the chunks it does not know, official or
-private. Nothing guarantees that a chunk survives another program's edits.
+A private chunk belongs to the program that wrote it, and a program that writes the file back keeps
+it as [7.4](#74-several-programs-one-file) says.
 
 ### 7.3 Application chunks
 
@@ -764,6 +764,52 @@ keeps it without drawing it, so it never appears on top of the hollow. A leaf ma
 mesh several leaves show is stored once.
 
 A reader that skips `HOLW` sees the hollowed models, as they will print, without their originals.
+
+### 7.4 Several programs, one file
+
+One file can serve several programs, whichever program made it: a resin slicer, a filament slicer,
+a program that repairs meshes. Each of them reads what it needs and changes only its own data, so
+that saving a file in one program never breaks or loses what another program put there.
+
+**What is shared.** The scene ([5](#5-scene-scne)), the meshes that leaves show, the metadata
+([12](#12-metadata-meta)), the roles ([11](#11-roles-role)) and the thumbnail ([8](#8-thumbnail-thmb))
+belong to every program. A mesh that a leaf shows is shared even when an entry of another chunk
+also names it.
+
+**What is owned.** Everything else belongs to one program:
+
+- the application chunks `PROJ`, `SUPP` and `HOLW` ([7.3](#73-application-chunks)), and the
+  support preview ([9](#9-support-preview-sprv)), belong to Breadslicer;
+- each entry of the program data chunk belongs to its program ([13](#13-program-data-prog));
+- each entry of the surface paint and volume chunks belongs to the program the entry names
+  ([10.1](#101-layout), [14.1](#141-layout));
+- a mesh that no leaf shows, such as the original of a hollow or the mesh of a volume, belongs to
+  the owner of the entry that names it;
+- a private chunk belongs to the program that wrote it ([7.2](#72-private-chunks)).
+
+A program that writes a file back:
+
+- MUST NOT change or drop data it does not own, and MUST write that data back as it read it, with
+  two exceptions. A program that removes a node drops every entry about that node, whoever owns
+  it. A program that changes the index of a node or of a mesh gives the new index to every entry
+  that names it, and changes nothing else in those entries.
+- MAY drop a chunk whose tag it does not know, but only when it removes or renumbers nodes or
+  meshes: it cannot give such a chunk the new indices, and an index that names the wrong part is
+  worse than a lost chunk. Otherwise it keeps the chunk as it read it.
+
+A program that only repairs meshes, such as one that closes holes or turns triangles that face the
+wrong way, changes only the vertices and triangles of the meshes that leaves show. It MAY write a
+new thumbnail. It keeps everything else as it read it: the scene, every other chunk, and the meshes
+that no leaf shows.
+
+When a mesh changes, data about it may no longer fit: supports may stand where the surface no longer
+is. A program whose data depends on the shape of a mesh SHOULD keep that mesh's fingerprint
+([10.1](#101-layout)) in its document. When it opens the file and the fingerprint no longer
+matches, the mesh changed under its data, and the program adapts its data, or tells the person
+using it. The owner does this, not the program that changed the mesh.
+
+Nothing in a file can stop a program that breaks these rules. A program that keeps them never
+changes or loses another program's data.
 
 ## 8. Thumbnail (`THMB`)
 
@@ -859,8 +905,10 @@ A reader that skips `SPRV` reads the same file: the support leaves show no mesh,
 [`SUPP`](#supp-supports) says.
 
 A program that changes the supports, or the models they stand on, and writes the file back SHOULD
-write a new preview, or none, so that the preview never shows supports the file no longer holds. A
-program that drops the `SUPP` chunk MUST drop the preview with it.
+write a new preview, or none, so that the preview never shows supports the file no longer holds.
+The preview belongs to the owner of the supports ([7.4](#74-several-programs-one-file)): another
+program that changes a model they stand on leaves both as they are. A program that drops the `SUPP`
+chunk MUST drop the preview with it.
 
 ## 10. Surface paint (`SURF`)
 
@@ -1009,8 +1057,9 @@ A reader that reads `SURF`:
 - SHOULD, when it uses kind 3 and finds a kind 3 entry and a kind 1 or 2 entry for the same leaf,
   use the kind 3 entry.
 
-A program that changes a leaf's mesh and writes the file back SHOULD repaint it, or drop its paint.
-Leaving it is harmless, since the fingerprint no longer matches, but it takes room for nothing.
+When a leaf's mesh changes, the owner of each entry about that leaf SHOULD repaint it, or drop it
+([7.4](#74-several-programs-one-file)). Another program leaves the entry as it is: since the
+fingerprint no longer matches, no reader puts the paint on the new mesh.
 
 A reader that skips `SURF` reads the same scene, without the paint.
 
@@ -1177,9 +1226,10 @@ A reader that reads `PROG`:
   document version is newer than the ones it supports, or whose document it cannot read, as absent.
   It treats the entries of other programs as absent too.
 
-A program that writes the file back SHOULD keep the entries of other programs as they are. A
-program that writes it back without some of its nodes drops the entries about them, and one that
-changes which index a node has gives each entry the node's new index, or drops it.
+A program that writes the file back MUST keep the entries of other programs as they are
+([7.4](#74-several-programs-one-file)). A program that writes it back without some of its nodes
+drops the entries about them, and one that changes which index a node has gives each entry the
+node's new index.
 
 A reader that skips `PROG` reads the same scene, without the programs' documents.
 
@@ -1280,6 +1330,7 @@ A reader that skips `VOLM` sees each model as its leaf shows it: what prints, ne
 already cut. No leaf shows a volume, so it never shows one. It prints without the enforcers, the
 blockers and the modifiers.
 
-A program that writes a file back without a model drops the entries of that model. A program that
-changes a model's mesh SHOULD check that its volumes still belong where they are, and a program
-that changes a model's negative volumes writes the cut model again.
+A program that writes a file back without a model drops the entries of that model. When a model's
+mesh changes, the owner of each of its volumes SHOULD check that the volume still belongs where it
+is; another program leaves it as it is ([7.4](#74-several-programs-one-file)). A program that
+changes a model's negative volumes, which only their owner does, writes the cut model again.

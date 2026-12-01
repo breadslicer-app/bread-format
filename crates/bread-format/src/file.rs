@@ -110,8 +110,9 @@ pub struct BreadFile {
     pub program_data: Vec<ProgramEntry>,
     /// The chunks this build does not know, official or private, as they
     /// were read, in their order. Writing writes them back last. A program
-    /// that changes the scene should clear them: they may name nodes or meshes
-    /// by an index that changed (section 7.2).
+    /// keeps them, unless it removes or renumbers nodes or meshes: then it
+    /// may clear them, since they may name nodes or meshes by an index that
+    /// changed (section 7.4).
     pub other_chunks: Vec<Chunk>,
 }
 
