@@ -7,6 +7,18 @@ and each release said how.
 
 ## Unreleased
 
+- `SPEC.md`, section 7.4, several programs, one file: what is shared and what belongs to one
+  program. The scene, the meshes that leaves show, the metadata, the roles and the thumbnail are
+  shared. The application chunks and the support preview belong to Breadslicer, each program data
+  entry to its program, each surface paint and volume entry to the program it names, a mesh no
+  leaf shows to the owner of the entry that names it, and a private chunk to its writer. A program
+  that writes a file back MUST NOT change or drop data it does not own, except the entries about a
+  node it removes, and indices it updates; it may drop a chunk it does not know only when it
+  removes or renumbers nodes or meshes. A program that only repairs meshes changes only the meshes
+  that leaves show, and may redraw the thumbnail. Data that depends on a mesh's shape should keep
+  the mesh's fingerprint, so that its owner can tell when the mesh changed. Before, a program could
+  drop the chunks it did not know, and only should keep other programs' entries in `PROG`; sections
+  7.2, 9.2, 10.2, 13.2 and 14.2 now point to 7.4.
 - **Paint and volumes name their programs** (`SPEC.md` sections 10 and 14): no program changes
   another program's paint or volumes. The surface paint chunk is now version 2: each entry starts
   with the name of its program, by the rules of a program name in `PROG`, and two programs may
