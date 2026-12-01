@@ -6,6 +6,14 @@ since `spec-v3`. Files valid by
 version 1 open in every later release. Before the freeze, a release could read files of an older release differently,
 and each release said how.
 
+## Unreleased
+
+- **The JavaScript package 0.3.0** (`bindings/js`, on npm as `bread-format`), built from crate
+  0.6.0. It opens files of the specification's version 3. The surface paint chunk is read at
+  versions 1 and 2, and `readChunks` returns the program data and volume chunks among the chunks
+  it knows. The JavaScript package 0.2.0 refused every file whose paint was written by 0.6.0, since
+  it knew the surface paint chunk only at version 1. The crate does not change.
+
 ## 0.6.0 (2026-12-01)
 
 Version 3 of the format adds chunks and a paint document to version 2, so that several programs,

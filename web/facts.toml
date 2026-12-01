@@ -24,8 +24,8 @@ released = 2026-12-01
 earlier_versions = [{ version = "0.5.0", released = 2026-11-21 }, { version = "0.4.0", released = 2026-11-18 }, { version = "0.3.0", released = 2026-11-11 }, { version = "0.2.0", released = 2026-11-11 }, { version = "0.1.0", released = 2026-10-30 }]
 crate = "https://crates.io/crates/bread-format"       # first release there 0.4.0, 2026-11-18; 0.5.0 on 2026-11-24; 0.6.0 on 2026-12-01
 crate_version = "0.6.0"         # the newest release on crates.io; `version` above is the newest tag
-js_package = "https://www.npmjs.com/package/bread-format"   # first release 0.1.0, 2026-11-18; 0.2.0 on 2026-11-24
-js_package_version = "0.2.0"
+js_package = "https://www.npmjs.com/package/bread-format"   # first release 0.1.0, 2026-11-18; 0.2.0 on 2026-11-24; 0.3.0 on 2026-12-01
+js_package_version = "0.3.0"
 python_package = "https://pypi.org/project/bread-format/"   # python/, 0.1.0 on 2026-11-24; 0.2.0 on 2026-12-01
 python_package_version = "0.2.0"
 units = "millimetres; right-handed axes, Z up, XY is the build plate"
