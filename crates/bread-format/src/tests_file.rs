@@ -36,7 +36,7 @@ use crate::volume::{
     VOLUME_SUPPORT_ENFORCER, VOLUME_TAG, VOLUME_UNCUT, VOLUME_VERSION, VolumeEntry,
 };
 
-fn supports(model: usize, support: usize, text: &str) -> SupportEntry {
+pub(crate) fn supports(model: usize, support: usize, text: &str) -> SupportEntry {
     SupportEntry {
         model,
         support,
@@ -46,7 +46,7 @@ fn supports(model: usize, support: usize, text: &str) -> SupportEntry {
     }
 }
 
-fn hollow(model: usize, original: usize, text: &str) -> HollowEntry {
+pub(crate) fn hollow(model: usize, original: usize, text: &str) -> HollowEntry {
     HollowEntry {
         model,
         original,
@@ -65,7 +65,7 @@ const THUMBNAIL: &[u8] = b"\x89PNG\r\n\x1a\nthe rest of a picture";
 /// roles: the support leaf named as supports, as it may be, and a raft; a
 /// title; and volumes: an enforcer and a modifier on the hollowed model, and
 /// a negative volume on the first leaf, with the model before the cut.
-fn file() -> BreadFile {
+pub(crate) fn file() -> BreadFile {
     BreadFile {
         scene: volume_scene(),
         settings: Some(b"version = 1\nprinter = \"example\"\n".to_vec()),
@@ -86,7 +86,7 @@ fn file() -> BreadFile {
     }
 }
 
-fn program(program: &str, node: Option<usize>, text: &str) -> ProgramEntry {
+pub(crate) fn program(program: &str, node: Option<usize>, text: &str) -> ProgramEntry {
     ProgramEntry {
         program: program.into(),
         node,
@@ -95,7 +95,7 @@ fn program(program: &str, node: Option<usize>, text: &str) -> ProgramEntry {
     }
 }
 
-fn chunk(tag: &[u8; 4], version: u16, payload: &[u8]) -> Chunk {
+pub(crate) fn chunk(tag: &[u8; 4], version: u16, payload: &[u8]) -> Chunk {
     Chunk {
         tag: ChunkTag(*tag),
         version,

@@ -19,6 +19,17 @@ and each release said how.
   the mesh's fingerprint, so that its owner can tell when the mesh changed. Before, a program could
   drop the chunks it did not know, and only should keep other programs' entries in `PROG`; sections
   7.2, 9.2, 10.2, 13.2 and 14.2 now point to 7.4.
+- **A check that a program changed only its own data** (`SPEC.md` section 7.4, the module
+  `ownership`): `check_edit(original, edited, editor)` compares the file as it was read with the
+  file about to be written, and returns every `Violation`: data another program owns that was
+  changed, dropped or added, or for `Editor::MeshRepair` anything but the vertices and triangles
+  of the meshes leaves show, and the thumbnail. `check_edit_remapped` takes a `Remap`, where each
+  node and mesh went, for an edit that removes or reorders them: entries about a removed node may
+  go, and an entry must name its part's new index. `BREADSLICER` names the program that owns the
+  application chunks and the support preview. Paint read from surface chunk version 1 belongs to
+  no program. The `bread` command line gets `bread check-edit <original> <edited> --as <program>`
+  or `--mesh-repair`. New conformance files: `conformance/edits/`, 13 edits of one file, each with
+  who made it, whether section 7.4 allows it, and the rule it breaks.
 - **Paint and volumes name their programs** (`SPEC.md` sections 10 and 14): no program changes
   another program's paint or volumes. The surface paint chunk is now version 2: each entry starts
   with the name of its program, by the rules of a program name in `PROG`, and two programs may
