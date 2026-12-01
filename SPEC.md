@@ -782,7 +782,8 @@ also names it.
   support preview ([9](#9-support-preview-sprv)), belong to Breadslicer;
 - each entry of the program data chunk belongs to its program ([13](#13-program-data-prog));
 - each entry of the surface paint and volume chunks belongs to the program the entry names
-  ([10.1](#101-layout), [14.1](#141-layout));
+  ([10.1](#101-layout), [14.1](#141-layout)). An entry of surface paint chunk version 1 names no
+  program and belongs to none: a program that writes it back names its owner ([10.1](#101-layout));
 - a mesh that no leaf shows, such as the original of a hollow or the mesh of a volume, belongs to
   the owner of the entry that names it;
 - a private chunk belongs to the program that wrote it ([7.2](#72-private-chunks)).
