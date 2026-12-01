@@ -2,6 +2,16 @@
 
 Newest first.
 
+## 2026-12-01, published: crate 0.6.0, JavaScript package 0.2.0 and the Python package 0.2.0
+
+- `[project] crate_version` is 0.6.0, the specification's version 3, on crates.io since
+  2026-12-01; 0.5.0 went there on 2026-11-24.
+- `[project] js_package_version` is 0.2.0, on npm since 2026-11-24. Release 0.6.0 left it as it was.
+- `[project] python_package` is the Python reader on PyPI, `bread-format`, and the new
+  `python_package_version` is 0.2.0, published on 2026-12-01; 0.1.0 went there on 2026-11-24
+  (#162).
+- `README.md` and `notes/implementers.md`: the Cargo.toml snippet asks for `"0.6"`.
+
 ## 2026-12-01, release 0.6.0 and the specification's version 3
 
 - `[project]`: the reference implementation is 0.6.0 (tag `v0.6.0`), with 0.5.0 among the earlier
