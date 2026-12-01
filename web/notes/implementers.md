@@ -1,7 +1,7 @@
 ---
 title: For implementers
 status: stable
-updated: 2026-11-13
+updated: 2026-12-01
 ---
 
 Everything needed to read and write `.bread` is in the repository,
@@ -46,6 +46,32 @@ for (const { mesh, matrix } of placeMeshes(bread.decodeScene(chunks))) {
 The module that also writes, `bread-write.wasm`, turns STL files into a `.bread` file with
 `fromStl`.
 
+**Saving a file another program made.** One file can hold the data of several programs, such as a
+resin slicer's supports and a filament slicer's paint and settings. A program that opens a file and
+saves it again changes only what is shared and what it owns, and writes everything else back as it
+read it (`SPEC.md`, section 7.4). In Rust, `read_file` keeps the chunks the crate does not know in
+`other_chunks`, and `write_file` writes them back. Before saving, `check_edit` lists every change
+the program may not make:
+
+```rust
+use bread_format::{check_edit, Editor};
+
+let original = bread_format::read_file(std::fs::File::open("model.bread")?)?;
+let mut edited = original.clone();
+// ... change what is shared, and what belongs to your program ...
+if let Err(violations) = check_edit(&original, &edited, Editor::Program("myslicer")) {
+    for violation in &violations {
+        eprintln!("{violation}");
+    }
+}
+```
+
+A program that removes or reorders nodes or meshes says where each one went, with
+`check_edit_remapped`. A program that only repairs meshes passes `Editor::MeshRepair`. From the
+command line, or from a program in another language, `bread check-edit model.bread edited.bread
+--as myslicer` (or `--mesh-repair`) does the same check: it exits with 1 and prints one violation
+per line. The edits in `conformance/edits/` show which changes the rules allow.
+
 **What exists:**
 
 | | Reads | Writes |
@@ -63,5 +89,7 @@ language, written from `SPEC.md` and checked against `conformance/`, is welcome 
 finds between the specification and the reference implementation are bugs in one of them, and
 worth an issue.
 
-**Chunks of your own.** A program can keep data of its own in a private chunk, with a lowercase tag
-(`SPEC.md`, section 7.2). Other readers skip it and still read the same meshes in the same scene.
+**Data of your own.** A program keeps its own settings and documents in the program data chunk,
+`PROG`, under its name, about the whole file or about one object (`SPEC.md`, section 13). Other
+programs keep those entries as they are and never read them. A private chunk, with a lowercase tag,
+is still allowed (`SPEC.md`, section 7.2), but most programs need none.
