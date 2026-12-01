@@ -787,6 +787,9 @@ also names it.
   the owner of the entry that names it;
 - a private chunk belongs to the program that wrote it ([7.2](#72-private-chunks)).
 
+These rules are about writing back a file that was read. A program that makes a new file, for
+example from an STL file, owns nothing in it but what it writes.
+
 A program that writes a file back:
 
 - MUST NOT change or drop data it does not own, and MUST write that data back as it read it, with
@@ -800,7 +803,9 @@ A program that writes a file back:
 A program that only repairs meshes, such as one that closes holes or turns triangles that face the
 wrong way, changes only the vertices and triangles of the meshes that leaves show. It MAY write a
 new thumbnail. It keeps everything else as it read it: the scene, every other chunk, and the meshes
-that no leaf shows.
+that no leaf shows. It repairs each mesh on its own, in the mesh's own space, once however many
+leaves show it. It does not join, split, add or remove meshes: two meshes that cross each other
+stay as they are, and the program MAY tell the person using it.
 
 When a mesh changes, data about it may no longer fit: supports may stand where the surface no longer
 is. A program whose data depends on the shape of a mesh SHOULD keep that mesh's fingerprint
