@@ -15,7 +15,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 # Zstandard is in the standard library from Python 3.14 (compression.zstd).
 dependencies = ['zstandard >= 0.23; python_version < "3.14"']
-keywords = ["3d", "mesh", "stl", "3d-printing", "resin", "file-format", "bread"]
+keywords = ["3d", "mesh", "stl", "lossless", "compression", "3d-printing", "resin", "file-format", "bread"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",

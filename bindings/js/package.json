@@ -11,7 +11,7 @@
     "directory": "bindings/js"
   },
   "bugs": "https://github.com/breadslicer-app/bread-format/issues",
-  "keywords": ["bread", "3d", "mesh", "stl", "lossless", "3d-printing", "webassembly"],
+  "keywords": ["bread", "3d", "mesh", "stl", "lossless", "compression", "file-format", "3d-printing", "webassembly"],
   "files": ["src/", "dist/bread.wasm", "dist/bread-write.wasm", "dist/NOTICE", "LICENSE"],
   "type": "module",
   "exports": {
