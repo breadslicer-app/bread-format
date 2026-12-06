@@ -1,9 +1,10 @@
 # bread-format
 
-`.bread` is an open file format for 3D printing models: triangle meshes and the scene that places
-them, stored small and without losing anything. It is meant to replace STL wherever a model goes
-from one program or person to another, and it has room for data that only some programs use, such
-as a slicer's editable supports.
+`.bread` is a lossless replacement for STL: the same coordinates and triangles, bit for bit, in a
+file 14 times smaller over 2,288 public miniatures by MZ4250 ([how small](#how-small)). It is an
+open file format for 3D printing models, triangle meshes and the scene that places them, with room
+for data that only some programs use, such as a slicer's editable supports. Specification, viewer
+and notes: [bread.synrgs.tech](https://bread.synrgs.tech).
 
 **Try it:** [bread.synrgs.tech/viewer](https://bread.synrgs.tech/viewer/) opens `.bread` files and
 turns STL into `.bread`, in your browser. Files never leave your computer.
