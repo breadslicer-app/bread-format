@@ -5,7 +5,7 @@ program writes it yet.
 
 ## 1. Introduction
 
-A `.crumb` file holds triangle meshes for 3D printing, rounded to a grid. It is a sibling of
+A `.crumb` file holds triangle meshes for 3D printing, and their supports, rounded to a grid. It is a sibling of
 [`.bread`](../SPEC.md), made from the same parts, for when the exact file is not needed, only the
 shape that gets printed.
 
@@ -30,7 +30,8 @@ A mesh read back from a `.crumb` file is the mesh that was written, after roundi
 - vertices that round to the same grid point, merged into one;
 - every triangle, with its winding, except those that rounding left with two corners on the same
   point: they have no area, and are dropped;
-- each part's name.
+- each part's name;
+- which parts are supports, and the documents that keep them editable ([6](#6-supports-supp)).
 
 Not kept: the order of the triangles and vertices, each triangle's first corner, the exact bits of
 the source's coordinates, and anything a source format stores beside the geometry, such as an STL
@@ -84,6 +85,7 @@ know.
 | `PART` | 1 | any number | one part: a rounded mesh and its name | [5](#5-part-part) |
 | `THMB` | 1 | at most one | a small picture of the file, as a PNG | [`.bread` 8](../SPEC.md#8-thumbnail-thmb) |
 | `META` | 1 | at most one | who made the file, its license, and lasting ids for its parts | [`.bread` 12](../SPEC.md#12-metadata-meta) |
+| `SUPP` | 1 | at most one | editable supports, as a program's documents | [6](#6-supports-supp) |
 
 `THMB` and `META` are read and written as in `.bread`, with one change: a `META` subject other than
 `FFFFFFFF` is a part index, the parts being the `PART` chunks numbered from 0 in file order.
@@ -175,7 +177,47 @@ The residuals, vertex by vertex, x, y then z, are coded with static rANS exactly
 `.bread` codes them ([6.9](../SPEC.md#69-version-2-vertex-codings)): the same symbols and raw bits,
 the same contexts, and the same tables, stream and raw bits parts, each a byte string here.
 
-## 6. Writing a `.crumb` file
+## 6. Supports (`SUPP`)
+
+Supports are printed like any part, so in a `.crumb` file they are a part: a reader that knows
+nothing about supports shows them and prints them. The `SUPP` chunk says which parts are supports,
+and keeps each one's document, so that the program that made them can still edit them. This section
+describes chunk version 1.
+
+The payload is the envelope of `.bread`'s `SUPP` ([`.bread` 7.3](../SPEC.md#supp-and-holw-the-envelope)),
+with part indices for node indices:
+
+| Field | Type | Meaning |
+|---|---|---|
+| entries | count | how many entries follow |
+| model | `u32` | the part index of the model the supports stand on |
+| supports | `u32` | the part index of the supports |
+| generator | byte string | the name of what wrote the document, as UTF-8 text, such as `df` |
+| document version | `u32` | the generator's own version of the document |
+| document | byte string | the document |
+
+The last five fields repeat for every entry, so each entry takes at least 20 bytes. The supports'
+part holds their mesh, rounded like any part, as the program that wrote the document builds it from
+the document. A reader that reads `SUPP`:
+
+- MUST refuse the chunk as malformed if a generator name is not valid UTF-8;
+- MUST refuse the file if a model or a supports part names no part;
+- MUST refuse the file if two entries name the same model, or the same supports part, or if a
+  supports part is also the model of an entry;
+- SHOULD treat an entry whose generator it does not know, or whose document version is newer than
+  the ones it supports, as if the entry were absent: its supports stay a part like any other.
+
+What a document holds, and in which space, is up to its generator. The parts of a `.crumb` file are
+in world space, so a writer that converts a `.bread` file SHOULD copy a `SUPP` entry only when the
+world transform of both its leaves is the identity, unless it is the generator and can rewrite the
+document. It then writes the support preview's mesh ([`.bread` 9](../SPEC.md#9-support-preview-sprv)),
+or the mesh it rebuilds from the document, as the supports' part.
+
+A program that changes the supports writes their part again from the new document. A program that
+changes the model they stand on and cannot rebuild the supports drops the entry, and keeps or
+drops the supports' part as its user chooses.
+
+## 7. Writing a `.crumb` file
 
 A writer:
 
@@ -217,11 +259,10 @@ rounding starts to merge parts of fine details. Simplifying the mesh does not pa
 smaller, because what remains costs more per triangle, and the surface moves by far more than the
 grid moves it.
 
-## Appendix B. Open questions
+## Appendix B. Media type
 
-To settle before version 1:
+The media type proposed for `.crumb` files is `model/vnd.crumb`, with the file extension `.crumb`.
+It will be registered once the format is frozen.
 
-- **The recommended step:** −8, as above, or −10, which keeps every model within a micrometre.
-- **Supports and other slicer data:** a `.crumb` file holds parts only. Whether it should carry a
-  support preview or roles, as `.bread` does, is left for later.
-- **The media type and the file extension's registration,** once the format is frozen.
+What `.bread` carries beyond meshes and supports, such as hollowed models, paint, volumes and
+program data, is not part of `.crumb`: a writer that converts a `.bread` file leaves it out.
