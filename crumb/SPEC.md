@@ -27,7 +27,8 @@ lossless one. Where the exact file matters, `.bread` is the format to use, and i
 A mesh read back from a `.crumb` file is the mesh that was written, after rounding:
 
 - each vertex at the grid point nearest to it, so each coordinate moves by at most half a step;
-- vertices that round to the same grid point, merged into one;
+- vertices of one shell that round to the same grid point, merged into one; vertices of different
+  shells are never merged, so bodies that touch, such as a model and its supports, stay apart;
 - every triangle, with its winding, except those that rounding left with two corners on the same
   point, which have no area, and those on the same three vertices, wound the same way, as another,
   which add nothing: both are dropped;
@@ -44,6 +45,11 @@ A `.crumb` file holds geometry only: no colours, textures, UV coordinates, mater
 
 As in `.bread` ([1.2](../SPEC.md#12-terms)): a **writer** creates `.crumb` files, a **reader**
 opens them, and a **payload** is the bytes of a chunk once decompressed.
+
+A **shell** is a set of triangles joined through shared vertices: two triangles are in the same
+shell when a chain of triangles, each sharing a vertex with the next, links them. A model printed
+with its supports in one mesh is often many shells: the model, and each support that only touches
+it.
 
 ## 2. Conformance
 
@@ -137,8 +143,10 @@ The numbering of the vertices is the writer's. Vertices are predicted from the o
 them ([5.3](#53-prediction)), so a writer SHOULD number them in the order the triangles first use
 them, as it gives them to the codec.
 
-A writer MUST NOT store two vertices at the same grid point, nor two triangles on the same three
-vertices wound the same way, whatever their first corners. A reader need not check either. Two
+A writer MUST NOT store two vertices of one shell at the same grid point, nor two triangles on the
+same three vertices wound the same way, whatever their first corners. A reader need not check
+either. Vertices of different shells MAY share a grid point: that is how two bodies touch without
+becoming one. Two
 triangles on the same three vertices wound opposite ways are allowed: they can be the faces of two
 solids that touch.
 
@@ -231,7 +239,9 @@ A writer:
   (about 1 µm) for a mesh that should stay closer to what it was, or a coarser step for a large
   part;
 - rounds each coordinate to the nearest grid point, a half either way;
-- merges the vertices that round to the same point, and drops the triangles left with two corners
+- finds the shells of the source mesh, before rounding;
+- merges the vertices of each shell that round to the same point, and never merges vertices of
+  different shells, even at the same point; then drops the triangles left with two corners
   on one vertex, and every triangle on the same three vertices, wound the same way, as one before
   it;
 - SHOULD order the triangles for the codec, for example with meshoptimizer's vertex cache optimizer,
