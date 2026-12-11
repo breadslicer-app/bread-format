@@ -209,8 +209,8 @@ was measured on up to 40,000 points of each model.
 | lossless `.bread` | 0 | 1× | 14× |
 | step −10 (~1 µm) | 0.8 µm | 3.0× | 42× |
 | step −8 (~3.9 µm) | 3.3 µm | 3.7× | 52× |
-| step −7 (~7.8 µm) | up to 37 µm on one model | 3.9× | 55× |
-| fewer triangles (simplified) | 30–400 µm | 2.6–3.8× | 37–54× |
+| step −7 (~7.8 µm) | up to 37 µm on one model | 3.9× | 56× |
+| fewer triangles (simplified) | 30–400 µm | 2.6–3.7× | 37–53× |
 
 Most of the gain comes from not keeping the order. Below step −8 there is little left to gain, and
 rounding starts to merge parts of fine details. Simplifying the mesh does not pay: the files are no
