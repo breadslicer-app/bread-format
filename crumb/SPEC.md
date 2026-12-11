@@ -259,8 +259,7 @@ was measured on up to 40,000 points of each model.
 
 Most of the gain comes from not keeping the order. Past step −7 there is little left to gain, and
 rounding merges more and more of the finest details: at step −7, 2.9% of the vertices merge with a
-neighbour, and on one model of the 229 a detail finer than the grid closed up by 37 µm. Printed
-side by side, models at step −7 show no difference from their originals. Simplifying the mesh does not pay: the files are no
+neighbour, and on one model of the 229 a detail finer than the grid closed up by 37 µm. Simplifying the mesh does not pay: the files are no
 smaller, because what remains costs more per triangle, and the surface moves by far more than the
 grid moves it.
 
