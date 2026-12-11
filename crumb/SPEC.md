@@ -29,7 +29,8 @@ A mesh read back from a `.crumb` file is the mesh that was written, after roundi
 - each vertex at the grid point nearest to it, so each coordinate moves by at most half a step;
 - vertices that round to the same grid point, merged into one;
 - every triangle, with its winding, except those that rounding left with two corners on the same
-  point: they have no area, and are dropped;
+  point, which have no area, and those on the same three vertices, wound the same way, as another,
+  which add nothing: both are dropped;
 - each part's name;
 - which parts are supports, and the documents that keep them editable ([6](#6-supports-supp)).
 
@@ -136,7 +137,10 @@ The numbering of the vertices is the writer's. Vertices are predicted from the o
 them ([5.3](#53-prediction)), so a writer SHOULD number them in the order the triangles first use
 them, as it gives them to the codec.
 
-A writer MUST NOT store two vertices at the same grid point. A reader need not check this.
+A writer MUST NOT store two vertices at the same grid point, nor two triangles on the same three
+vertices wound the same way, whatever their first corners. A reader need not check either. Two
+triangles on the same three vertices wound opposite ways are allowed: they can be the faces of two
+solids that touch.
 
 ### 5.3 Prediction
 
@@ -228,7 +232,8 @@ A writer:
   part;
 - rounds each coordinate to the nearest grid point, a half either way;
 - merges the vertices that round to the same point, and drops the triangles left with two corners
-  on one vertex;
+  on one vertex, and every triangle on the same three vertices, wound the same way, as one before
+  it;
 - SHOULD order the triangles for the codec, for example with meshoptimizer's vertex cache optimizer,
   then number the vertices by first use in that order ([5.2](#52-triangles));
 - MAY build the rANS tables any way that fits the rules of `.bread`, such as from how often each
