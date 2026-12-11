@@ -14,8 +14,8 @@ corner. `.crumb` gives two of those up, on purpose, and is several times smaller
 ([appendix A](#appendix-a-how-small)):
 
 - **Vertices are rounded to a grid** whose step is a power of two in millimetres. The file says
-  which step it used. With the recommended step, 2⁻⁸ mm (about 3.9 µm), no vertex moves by more than
-  3.4 µm, several times less than the smallest detail a printer makes.
+  which step it used. With the recommended step, 2⁻⁷ mm (about 7.8 µm), no vertex moves by more than
+  6.8 µm, less than a third of the smallest detail a printer makes.
 - **The order of the triangles and of the vertices is not kept, nor each triangle's first corner.**
   A printer does not use them, and they cost more to store than the coordinates' rounding saves.
 
@@ -116,7 +116,7 @@ A reader MUST refuse as malformed a step below −16 or above 0.
 millimetres is (X × 2^*step*, Y × 2^*step*, Z × 2^*step*). Every such position is an `f32` exactly,
 so a reader that keeps positions as `f32` loses nothing.
 
-With step −8, coordinates reach ±65.5 m; with step −16, ±256 mm. A writer picks a step whose range
+With step −7, coordinates reach ±131 m; with step −16, ±256 mm. A writer picks a step whose range
 holds the part.
 
 ### 5.2 Triangles
@@ -223,8 +223,9 @@ drops the supports' part as its user chooses.
 
 A writer:
 
-- SHOULD use step −8 (about 3.9 µm), and MAY use another when asked to: −10 (about 1 µm) for a
-  mesh that should stay almost exactly as it was, or a coarser step for a large part;
+- SHOULD use step −7 (about 7.8 µm), and MAY use another when asked to: −8 (about 3.9 µm) or −10
+  (about 1 µm) for a mesh that should stay closer to what it was, or a coarser step for a large
+  part;
 - rounds each coordinate to the nearest grid point, a half either way;
 - merges the vertices that round to the same point, and drops the triangles left with two corners
   on one vertex;
@@ -253,11 +254,13 @@ was measured on up to 40,000 points of each model.
 | lossless `.bread` | 0 | 1× | 14× |
 | step −10 (~1 µm) | 0.8 µm | 3.0× | 42× |
 | step −8 (~3.9 µm) | 3.3 µm | 3.7× | 52× |
-| step −7 (~7.8 µm) | up to 37 µm on one model | 3.9× | 56× |
+| step −7 (~7.8 µm), recommended | 6.1 µm for half the models, up to 37 µm on one | 3.9× | 56× |
 | fewer triangles (simplified) | 30–400 µm | 2.6–3.7× | 37–53× |
 
-Most of the gain comes from not keeping the order. Below step −8 there is little left to gain, and
-rounding starts to merge parts of fine details. Simplifying the mesh does not pay: the files are no
+Most of the gain comes from not keeping the order. Past step −7 there is little left to gain, and
+rounding merges more and more of the finest details: at step −7, 2.9% of the vertices merge with a
+neighbour, and on one model of the 229 a detail finer than the grid closed up by 37 µm. Printed
+side by side, models at step −7 show no difference from their originals. Simplifying the mesh does not pay: the files are no
 smaller, because what remains costs more per triangle, and the surface moves by far more than the
 grid moves it.
 
