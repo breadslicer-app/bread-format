@@ -125,14 +125,16 @@ The index buffer holds the triangles, in the order the writer picked, encoded wi
 the triangle codec and read and checked as in `.bread` ([6.4](../SPEC.md#64-triangles)). Each
 triangle's first corner is the one the codec returns: nothing turns it back.
 
-The vertices are **numbered by first use**: walking the triangles in order, and each one's corners
-in order, the first vertex met is vertex 0, the next new one vertex 1, and so on, and every vertex
-is met. So each corner names either a vertex already met or the next new one. A reader MUST refuse
-as malformed:
+Every vertex is a corner of at least one triangle, so a part has at most three times as many
+vertices as triangles. A reader MUST refuse as malformed:
 
-- a corner that names a vertex past the next new one;
-- a part whose walk does not meet every vertex;
+- a vertex count more than three times the triangle count, before allocating for it;
+- a vertex that no triangle names;
 - a triangle with two corners on the same vertex.
+
+The numbering of the vertices is the writer's. Vertices are predicted from the ones numbered before
+them ([5.3](#53-prediction)), so a writer SHOULD number them in the order the triangles first use
+them, as it gives them to the codec.
 
 A writer MUST NOT store two vertices at the same grid point. A reader need not check this.
 
@@ -227,7 +229,7 @@ A writer:
 - merges the vertices that round to the same point, and drops the triangles left with two corners
   on one vertex;
 - SHOULD order the triangles for the codec, for example with meshoptimizer's vertex cache optimizer,
-  then numbers the vertices by first use ([5.2](#52-triangles));
+  then number the vertices by first use in that order ([5.2](#52-triangles));
 - MAY build the rANS tables any way that fits the rules of `.bread`, such as from how often each
   symbol comes in each context.
 
